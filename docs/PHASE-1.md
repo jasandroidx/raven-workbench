@@ -638,11 +638,88 @@ first. Everything else is sequential.
 | A15 | No hard-coded counts | `rg "3,?195|2,?219|308,?319" src/` | no matches; values come from SQL or `import_summary` |
 | A16 | Wrong pack | pick a folder without the four CSVs | named error (`not-a-pack` / `incomplete-pack`), no partial import |
 | A17 | Layout stability | query while rows are visible; sum `layout-shift` entries (Layout Instability API) | ≈ 0 CLS; previous rows stay at 55% opacity; no full-panel spinner |
-| A18 | Keyboard + a11y | `/`, ↑/↓, Enter, Esc, Tab | grid is one tab stop; `aria-rowcount` = total; focus ring visible |
+| A18 | Keyboard + a11y | `/`, ↑/↓, Home/End, PageUp/PageDown, Esc, Tab | grid is one tab stop; `aria-rowcount` = total; focus ring visible; click or arrows move the pin (rows are not individually focusable, so Enter has no target — see §10.1) |
 | A19 | Animations listable | select `Animations`, then a row | 827 rows with resref/frames/cycles/source, sortable by frames; the inspector shows those four fields; no playback or bench |
 | A20 | Hyphen resref | type `B1-10` | two items: `B1-10` and `B1-10M2` |
+| A21 | Inspector below 1280px | narrow the window under 1280px, then select a row | the record opens in a 400px sheet over the ledger; at 1280px and wider the same record opens in the inline column and no sheet appears |
+| A22 | Sheet dismissal | with the sheet open: `Esc`, its × button, a click outside, and `Esc` while the search field has focus | the first three each clear the pin and drop `?sel=` from the URL; the fourth clears the search and leaves the record open |
+| A23 | A record that fails to load | open `/?kind=animation&sel=AATAQAH`, then pick the pack | the sheet reads `This record did not load.` above the worker's reason (`No animation named AATAQAH in this pack.`); it never claims that no row is selected |
 
-**What Phase 1 does not prove:** the BAMC signatures until the owner runs §11; anything about
+### 10.1 Running this pass yourself
+
+A1–A3 need no browser:
+
+```sh
+npm run typecheck && npm run build   # A1, plus dist/assets/sqlite3-*.wasm
+npm test                             # A2, 45 tests (the real-extraction test runs when ~/Downloads/baldur exists)
+npm run test:bam                     # A3, 9/9 on fixtures
+```
+
+A14 and A15 are greps over `src/`; both come back empty:
+
+```sh
+rg -i "EMBRWARD|CHIPFANG|ASHHALO" src/
+rg "3,?195|2,?219|308,?319" src/
+```
+
+Everything else is in the app. One pass, in this order:
+
+1. `npm run dev`, open <http://127.0.0.1:5173/>.
+2. **Choose folder** and pick the directory holding `creatures.csv`, `items.csv`, `spells.csv` and
+   `manifest-cd2.csv` (`~/Downloads/baldur` on this machine). About 3 s, then `3,195 creatures`
+   in the toolbar and `3,195 rows · <n> ms · FTS5 · BG2 · full extraction` in the status bar. The
+   rail abbreviates (`3.2k`, `2k`); the toolbar, status bar and Data notes carry the exact counts.
+   A4 is the exact set: 3,195 / 1,990 / 981 / 827, and 0 rejected under Files in Data notes.
+3. **Data notes** is A5: Timings shows parse / insert / index / total measured in this browser —
+   the budget is 4,000 ms total and the build measured 3,203.5 ms. The digest is labelled
+   *computed in this browser*: it identifies the files, it is not the extractor's hash claim.
+4. A7 — type `AATAQAH.CRE`. One row: `Aataqah` over `AATAQAH`.
+5. A8 — type `ragon`. Six rows whose name or resref contains it (`Dragon` HDRAGRED and HDRAGSIL,
+   `Fairy Dragon` FAMFAIR). A prefix match cannot find these; the trigram path does.
+6. A9 — clear the search, tick **Mage** under Class. The header reads 332 and the Class facet
+   still reads `Innocent 607 · Fighter 574 · Mage 332 · Thief 200 · Cleric 151 …`: a facet
+   excludes only its own predicate. Untick it.
+7. A10 — search `Dragon` and select `HDRAGRED`. The panel shows `2 with this name`; `HDRAGSIL` is
+   the other row and both are told apart by resref.
+8. A11 — `DRAGBLAC` → THAC0 `-3` (byte 253); `ELEKUO01` → Fire `-25` (byte 231); `EFREETSU` →
+   Fire `+125` with the bar clamped and `ABOVE CAP` beside it. 125 is over cap, not a signed
+   artifact.
+9. A12 — `CHARBASE` → Attacks `—` and the note `invalid sentinel (255)`.
+10. A13 — clear the search, tick **Missing name** under Name. 32 rows, name cell `Unnamed` in
+    italic, resref underneath.
+11. A18 — press `/` (search takes focus), `Esc` (clears it), select a row, then `↑`/`↓`,
+    `Home`/`End`, `PageUp`/`PageDown`: the pin moves and the panel follows. `Tab` reaches the grid
+    once and `aria-rowcount` equals the header count.
+12. A19 — clear the search, select **Animations**. 827 rows; `MSNKG1 945 54 MSNKG1.tis` with the
+    table's `Manifest row — signature unverified`. Its panel shows Frames / Cycles / Source /
+    Extension and `Not verified` under Signature.
+13. A20 — select **Items**, type `B1-10`. Exactly two rows: `B1-10` and `B1-10M2`.
+14. A21 — below 1280px wide, select a row. The panel is a 400px sheet over the ledger and fills
+    in within about half a second; at 1280px and wider the same record is a third column and no
+    sheet appears.
+15. A22 — with the sheet open: `Esc`; reopen and use the ×; reopen and click outside. Each clears
+    the pin and `?sel=` from the URL. With focus in the search field, `Esc` clears the search and
+    leaves the record open.
+16. A23 — the failure path. Open `/?kind=animation&sel=AATAQAH` (a creature resref under the
+    animation kind) and pick the pack. The sheet reads `This record did not load.` and
+    `No animation named AATAQAH in this pack.`
+17. A16 — **Reload pack** and pick a folder with none of the four CSVs (an empty directory is
+    simplest). The import is refused with a named error (`not-a-pack` / `incomplete-pack`) and no
+    partial pack is shown.
+
+Two traps for a tester. Switching kinds keeps the search text, so an animation query inheriting
+`EFREETSU` legitimately shows 0 rows — clear the field first. And a new search that happens to
+return the same number of rows leaves the previous rows on screen for a moment; wait for the row
+text itself to change, not just the count.
+
+**Last run.** 2026-12-01, Chromium, 780×942 and 1024×768, against the real extraction, after the
+inspector sheet and the record-failure state landed: steps 4–16 (A4, A7–A13, A19–A22) measured
+directly, A1–A3 green the same day, A14/A15 clean, A5/A6 from the build measurement in §2. A16 and
+A17 were not re-run in this pass — A16 was last exercised while the importer was built and A17 was
+last measured in the browser at build time.
+
+**What Phase 1 does not prove:** the BAMC signatures until the owner runs §11 (and the animation
+inspector says `Not verified` until that result exists); anything about
 IWD2 (no pack); persistence (reload requires re-picking the folder); item/spell inspector depth
 and plates (Phase 2). A5 and A6 were measured in the browser — the numbers are in §2, from one
 machine, and the trigram index is now built during import because the lazy version stalled search.
