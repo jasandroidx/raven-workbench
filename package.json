@@ -1,1 +1,41 @@
-{"dependencies":{"@tanstack/react-table":"^8.20.5","@tanstack/react-virtual":"^3.10.8","react":"^18.3.1","react-dom":"^18.3.1","sql.js":"^1.13.0"},"description":"Design workbench for an original Icewind Dale-like game — searchable browser, calculators, and combat lab over BG2/IWD2 reference data.","devDependencies":{"@types/react":"^18.3.3","@types/react-dom":"^18.3.0","@types/sql.js":"^1.4.9","@vitejs/plugin-react":"^4.3.1","typescript":"^5.5.3","vite":"^5.3.4"},"name":"raven-workbench","private":true,"scripts":{"build":"tsc && vite build","dev":"vite","preview":"vite preview"},"type":"module","version":"0.1.0"}
+{
+  "name": "raven-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Design workbench for an original Icewind Dale-like game \u2014 searchable browser, calculators, and combat lab over BG2/IWD2 reference data.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run",
+    "test:bam": "node --test scripts/check-bam-signatures.test.mjs",
+    "bench:fts": "node scripts/bench-fts.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/archivo": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/marcellus": "^5.3.0",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "@tanstack/react-table": "^8.20.5",
+    "@tanstack/react-virtual": "^3.10.8",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.468.0",
+    "papaparse": "^5.7.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/papaparse": "^5.3.16",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.5.3",
+    "vite": "^5.3.4",
+    "vitest": "^3.2.4"
+  }
+}

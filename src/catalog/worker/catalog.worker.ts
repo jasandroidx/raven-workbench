@@ -1,0 +1,201 @@
+/**
+ * The only place SQL runs. One database handle, one message switch, no DOM.
+ */
+import type {
+  FacetBucket,
+  ImportFile,
+  Kind,
+  QueryRequest,
+  QueryResponse,
+  WorkerRequest,
+  WorkerResponse,
+} from '../protocol';
+import { CatalogError, toWorkerError } from './errors';
+import { importPack } from './import';
+import {
+  buildPredicate,
+  countSql,
+  facetSql,
+  facetSpecs,
+  nameCountSql,
+  namedFacetSql,
+  recordSql,
+  rowsSql,
+  type Predicate,
+} from './query';
+import { analyzeQuery, longestToken } from './search';
+import { openDatabase, type SqlDb } from './sqlite';
+
+let db: SqlDb | null = null;
+let imported = false;
+let triReady = false;
+
+const post = (message: WorkerResponse): void => {
+  (globalThis as unknown as { postMessage: (m: WorkerResponse) => void }).postMessage(message);
+};
+
+const scope = globalThis as unknown as {
+  onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
+};
+
+scope.onmessage = (event) => {
+  void handle(event.data);
+};
+
+async function handle(request: WorkerRequest): Promise<void> {
+  try {
+    switch (request.type) {
+      case 'import':
+        await handleImport(request.files);
+        break;
+      case 'query':
+        handleQuery(request.request);
+        break;
+      case 'record':
+        handleRecord(request.kind, request.resref);
+        break;
+      default:
+        throw new CatalogError('bad-request', 'Unknown request.');
+    }
+  } catch (error) {
+    const workerError = toWorkerError(error);
+    if (request.type === 'import') {
+      post({ type: 'failed', error: workerError });
+    } else if (request.type === 'query') {
+      post({ type: 'error', queryId: request.request.queryId, error: workerError });
+    } else {
+      post({ type: 'error', error: workerError });
+    }
+  }
+}
+
+async function handleImport(files: ImportFile[]): Promise<void> {
+  if (db) {
+    db.close();
+    db = null;
+  }
+  imported = false;
+  triReady = false;
+  const database = await openDatabase();
+  const summary = await importPack(database, files, (phase, done, total) => {
+    post({ type: 'progress', phase, done, total });
+  });
+  db = database;
+  imported = true;
+  triReady = true;
+  post({ type: 'imported', summary });
+}
+
+function requireDb(): SqlDb {
+  if (!db || !imported) {
+    throw new CatalogError('not-imported', 'No pack is loaded yet.');
+  }
+  return db;
+}
+
+function handleQuery(request: QueryRequest): void {
+  const database = requireDb();
+  // The ledger virtualizes the whole filtered set, so the ceiling is the dataset size,
+  // not a page size. 5,000 covers every kind in this extraction.
+  const limit = Math.max(1, Math.min(5000, Math.floor(request.limit || 100)));
+  const offset = Math.max(0, Math.floor(request.offset || 0));
+  const analyzed = analyzeQuery(request.text);
+  const start = performance.now();
+
+  let mode: 'fts' | 'trigram' = 'fts';
+  let triToken: string | null = null;
+
+  const whereFor = (omit?: Parameters<typeof buildPredicate>[2]): Predicate => {
+    if (mode === 'trigram' && triToken) {
+      const base = buildPredicate('', request.filters, omit);
+      const where = base.binds.length
+        ? `r.id IN (SELECT rowid FROM resource_tri WHERE resource_tri MATCH ?) AND ${base.where}`
+        : 'r.id IN (SELECT rowid FROM resource_tri WHERE resource_tri MATCH ?)';
+      return { where, binds: [triToken, ...base.binds] };
+    }
+    return buildPredicate(request.text, request.filters, omit);
+  };
+
+  let predicate = whereFor();
+  let total = count(database, request.kind, predicate);
+
+  if (total === 0 && analyzed.ftsMatch) {
+    const token = longestToken(analyzed.tokens);
+    if (token && token.length >= 3) {
+      ensureTrigram(database);
+      triToken = token;
+      mode = 'trigram';
+      const triPredicate = whereFor();
+      const triTotal = count(database, request.kind, triPredicate);
+      if (triTotal > 0) {
+        predicate = triPredicate;
+        total = triTotal;
+      } else {
+        mode = 'fts';
+        triToken = null;
+        predicate = whereFor();
+      }
+    }
+  }
+
+  const rows = database.select(
+    rowsSql(request.kind, predicate.where, request.sort),
+    [...predicate.binds, limit, offset],
+  );
+
+  const facets: Record<string, FacetBucket[]> = {};
+  if (request.kind !== 'animation') {
+    for (const spec of facetSpecs(request.kind)) {
+      const facetPredicate = whereFor(spec.key);
+      facets[spec.key] = database.select(
+        facetSql(request.kind, spec, facetPredicate.where),
+        facetPredicate.binds,
+      ) as FacetBucket[];
+    }
+    const namedPredicate = whereFor('named');
+    facets.named = database.select(
+      namedFacetSql(request.kind, namedPredicate.where),
+      namedPredicate.binds,
+    ) as FacetBucket[];
+  }
+
+  const response: QueryResponse = {
+    queryId: request.queryId,
+    rows: rows as QueryResponse['rows'],
+    total,
+    facets,
+    ms: Math.round((performance.now() - start) * 100) / 100,
+  };
+  post({ type: 'rows', response });
+}
+
+function count(database: SqlDb, kind: Kind, predicate: Predicate): number {
+  return Number(database.value(countSql(kind, predicate.where), predicate.binds) ?? 0);
+}
+
+function ensureTrigram(database: SqlDb): void {
+  if (triReady) return;
+  const started = performance.now();
+  database.exec(`INSERT INTO resource_tri(resource_tri) VALUES('rebuild')`);
+  triReady = true;
+  console.info(
+    `[catalog] trigram index built in ${Math.round(performance.now() - started)} ms`,
+  );
+}
+
+function handleRecord(kind: Kind, resref: string): void {
+  const database = requireDb();
+  const row = database.select(recordSql(kind), [kind, resref])[0];
+  if (!row) {
+    throw new CatalogError('bad-request', `No ${kind} named ${resref} in this pack.`);
+  }
+  const raw = String(row.raw_json ?? '{}');
+  delete row.raw_json;
+  const nameCount = Number(
+    database.value(nameCountSql(), [kind, kind, resref]) ?? 1,
+  );
+  post({
+    type: 'record',
+    record: { resource: row, raw, nameCount: Math.max(1, nameCount) },
+  });
+}

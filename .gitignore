@@ -40,6 +40,7 @@ pnpm-debug.log*
 # Local BG2/IWD2 reference data — never committed
 data/
 reference/
+screenshots/
 *.bif
 *.key
 *.tlk

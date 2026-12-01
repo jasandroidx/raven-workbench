@@ -1,13 +1,26 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
-// sql.js ships its wasm file; copy it into the build output.
+// sqlite-wasm resolves its own .wasm next to the module; Vite must not pre-bundle it,
+// or the asset URL points into node_modules and never reaches the build.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
   optimizeDeps: {
-    exclude: ['sql.js'],
+    exclude: ['@sqlite.org/sqlite-wasm'],
+  },
+  worker: {
+    format: 'es',
+  },
+  build: {
+    target: 'es2022',
   },
   server: {
     port: 5173,
+    host: '127.0.0.1',
   },
 });

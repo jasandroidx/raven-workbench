@@ -28,9 +28,18 @@ Six modes, one shared data model:
 ## Stack
 
 - React + TypeScript + Vite
-- TanStack Table + TanStack Virtual for large lists
-- SQLite (sql.js, in a Web Worker) for search and queries
+- TanStack Virtual for the ledger; sorting and filtering are SQL, not client-side
+- SQLite for search and queries: `@sqlite.org/sqlite-wasm` with FTS5 and a trigram index in a
+  Web Worker, over an in-memory database built from the CSVs at import time
 - Framework-independent TypeScript package for the calculation engine
+
+## Status
+
+Phase 1 (Browse) is built. Creatures are complete end to end — ledger, search, facets,
+inspector, keyboard — and items, spells and animations are listable with their own summary.
+Not built yet: generated plates, the References and Raw tabs, the animation bench and BAM
+playback, the ⌘K palette, persistence across reloads, and every other mode (they say so
+rather than showing a fake screen). The acceptance record is in `docs/PHASE-1.md` §10.
 
 ## Reference data stays local
 
@@ -45,10 +54,23 @@ npm install
 npm run dev
 ```
 
-Then point the workbench at your local reference data directory.
+Then press **Choose folder** and pick the directory holding `creatures.csv`, `items.csv`,
+`spells.csv` and `manifest-cd2.csv` (an `icons/manifest.csv` beside them is recorded, not
+ingested). The browser reads those files, builds an in-memory SQLite database in a worker and
+shows a digest of exactly what it read. Nothing is uploaded and no database is written to disk;
+a reload means picking the folder again.
+
+`npm test` runs the unit tests plus a real-extraction test when `~/Downloads/baldur` exists;
+`npm run test:bam` runs the read-only BAMC checker's fixtures; `npm run bench:fts` reproduces
+the import/query numbers in `docs/PHASE-1.md` §2.
 
 ## Docs
 
 - `docs/ARCHITECTURE.md` — the full research report behind this design
   (stack choice, open-source patterns to steal, data model, calculators,
   combat lab, milestones).
+- `docs/RESEARCH.md` — sourced research dossier: format specs, SQLite/FTS
+  probe results, determinism patterns, and tools, with a link for every claim.
+- `docs/PHASE-1.md` — the concrete Phase 1 build: schema, SQLite-WASM/FTS5
+  worker, CSV import, first table/inspector slice, acceptance checks, and
+  `scripts/check-bam-signatures.mjs` (read-only, run it on the VM).

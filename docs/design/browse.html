@@ -1,0 +1,1044 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raven Workbench — Browse design prototype</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSIjMTQxMTBEIi8+PHBhdGggZD0iTTYgMjAgTDE2IDYgTDI2IDIwIEwxNiAyNiBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNDNkEyNEMiIHN0cm9rZS13aWR0aD0iMS41Ii8+PC9zdmc+">
+<style>
+@font-face{font-family:Archivo;src:url("fonts/archivo-var.woff2") format("woff2");font-weight:400 600;font-style:normal;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("fonts/ibm-plex-mono-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("fonts/ibm-plex-mono-500.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:Marcellus;src:url("fonts/marcellus-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+:root{
+  --ink:#14110D; --cabinet:#1C1710; --raised:#241E15;
+  --bone:#E9E0CB; --muted:#9E927C; --brass:#C6A24C; --verdigris:#5F9A8B; --ember:#CC6644;
+  --line:#352D22; --line-strong:#6A5A42;
+  --sans:"Archivo",system-ui,sans-serif; --serif:"Marcellus",Georgia,serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  --row:38px;
+}
+*{box-sizing:border-box}
+.tbody,.tabbody,.rail-scroll{scrollbar-width:thin;scrollbar-color:#4A3F2E transparent}
+.tbody::-webkit-scrollbar,.tabbody::-webkit-scrollbar,.rail-scroll::-webkit-scrollbar{width:7px;height:7px}
+.tbody::-webkit-scrollbar-track,.tabbody::-webkit-scrollbar-track,.rail-scroll::-webkit-scrollbar-track{background:transparent}
+.tbody::-webkit-scrollbar-thumb,.tabbody::-webkit-scrollbar-thumb,.rail-scroll::-webkit-scrollbar-thumb{background:#3B3224;border:2px solid var(--cabinet);border-radius:4px}
+.tbody::-webkit-scrollbar-thumb:hover,.tabbody::-webkit-scrollbar-thumb:hover,.rail-scroll::-webkit-scrollbar-thumb:hover{background:#6A5A42}
+html,body{height:100%}
+body{margin:0;background:var(--ink);color:var(--bone);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+::selection{background:var(--brass);color:var(--ink)}
+:focus-visible{outline:1px solid var(--brass);outline-offset:2px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#3A3125;border:3px solid var(--ink);border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+.app{height:100vh;display:grid;grid-template-rows:56px minmax(0,1fr) 28px}
+.topbar{display:flex;align-items:center;gap:18px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--ink);min-width:0}
+.brand{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.brand b{font:400 19px/1 var(--serif);letter-spacing:.01em}
+.brand span{font-size:11px;color:var(--muted);letter-spacing:.02em}
+.modes{display:flex;height:56px;align-items:stretch;gap:2px}
+.mode{padding:0 9px;font-size:12px;color:var(--muted);display:flex;align-items:center;border-bottom:2px solid transparent}
+.mode:hover{color:var(--bone)}
+.mode.on{color:var(--bone);border-bottom-color:var(--brass)}
+.search{flex:1;max-width:460px;min-width:200px;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--line-strong);border-radius:2px;background:var(--cabinet)}
+.search:focus-within{border-color:var(--brass);box-shadow:0 0 0 2px rgba(198,162,76,.18)}
+.search svg{flex:none;color:var(--muted)}
+.search input{flex:1;min-width:0;background:none;border:0;outline:none;font-size:12px}
+.search input::placeholder{color:var(--muted)}
+.qclear{width:20px;height:20px;display:grid;place-items:center;color:var(--muted);font-size:14px;line-height:1}
+.qclear:hover{color:var(--bone)}
+.qclear[hidden]{display:none}
+kbd{font:500 10px var(--mono);color:var(--muted);border:1px solid var(--line);border-bottom-color:#4A3F2E;border-radius:2px;padding:1px 5px;background:var(--ink)}
+.kbd-palette{cursor:pointer;margin-left:-3px}
+.kbd-palette:hover{color:var(--bone);border-color:var(--line-strong)}
+.pack{display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border:1px solid var(--line);border-radius:2px;font-size:11px;color:var(--bone);white-space:nowrap}
+.pack:hover{border-color:var(--line-strong);background:var(--raised)}
+.dot{width:5px;height:5px;border-radius:50%;background:var(--verdigris)}
+.iconbtn{width:28px;height:28px;display:grid;place-items:center;border:1px solid transparent;border-radius:2px;color:var(--muted)}
+.iconbtn:hover{background:var(--raised);color:var(--bone)}
+.workspace{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:0}
+.rail{border-right:1px solid var(--line);background:var(--cabinet);display:flex;flex-direction:column;min-height:0}
+.rail-scroll{flex:1;overflow-y:auto;padding:12px 10px 16px}
+.rail-label{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted);padding:0 6px;margin:2px 0 7px}
+.rail-label button{font-size:10px;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.rail-label button:hover{color:var(--bone)}
+.kindbar{display:none;gap:5px;padding:8px 12px;border-bottom:1px solid var(--line);overflow-x:auto;flex:none;background:var(--ink)}
+.kindbar button{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:2px;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.kindbar button.on{border-color:var(--brass);color:var(--brass)}
+.kindbar .kc{font:400 9px var(--mono);color:var(--muted)}
+.insp-head{position:relative}
+.insp-close{display:none;position:absolute;top:10px;right:12px;width:26px;height:26px;border:1px solid var(--line);border-radius:2px;color:var(--muted);font-size:16px;line-height:1;align-items:center;justify-content:center}
+.insp-close:hover{color:var(--bone);border-color:var(--line-strong)}
+.scrim{display:none;position:fixed;inset:56px 0 28px;background:rgba(0,0,0,.52);z-index:35}
+.scrim.on{display:block}
+#filtersBtn{display:none}
+.kind{width:100%;display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:8px;height:38px;padding:0 7px;border-radius:2px;color:var(--muted);text-align:left;position:relative}
+.kind:hover{background:var(--raised);color:var(--bone)}
+.kind.on{background:var(--raised);color:var(--bone)}
+.kind.on::after{content:"";position:absolute;right:5px;width:4px;height:4px;background:var(--brass)}
+.kind .count{font:400 10px var(--mono);color:var(--muted);padding-right:9px}
+.kind .tag{font:400 8px var(--mono);color:var(--muted);border:1px solid var(--line);padding:1px 3px;text-transform:uppercase;letter-spacing:.04em}
+.kind svg{opacity:.9}
+.rail-rule{height:1px;background:var(--line);margin:8px 6px}
+.facet{margin-top:13px}
+.facet-head{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted);padding:0 6px;margin-bottom:4px}
+.frow{display:flex;align-items:center;gap:7px;height:28px;padding:0 6px;border-radius:2px;font-size:11.5px;color:var(--muted);width:100%;text-align:left}
+.frow:hover{background:var(--raised);color:var(--bone)}
+.frow .cb{width:12px;height:12px;border:1px solid var(--line-strong);border-radius:2px;display:grid;place-items:center;flex:none}
+.frow.on .cb{background:var(--brass);border-color:var(--brass)}
+.frow.on .cb::after{content:"";width:6px;height:3px;border-left:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);transform:rotate(-45deg) translateY(-1px)}
+.frow .fc{margin-left:auto;font:400 9.5px var(--mono);color:var(--muted)}
+.rail-close{display:none;position:absolute;top:10px;right:10px;width:26px;height:26px;border:1px solid var(--line);border-radius:2px;color:var(--muted);font-size:16px;line-height:1;align-items:center;justify-content:center;z-index:2}
+.rail-close:hover{color:var(--bone);border-color:var(--line-strong)}
+.rail-foot{border-top:1px solid var(--line);padding:10px 16px;font-size:10px;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+.rail-foot b{font-weight:500;color:var(--bone);font-size:10.5px}
+.rail-foot button{text-align:left;color:var(--muted);text-decoration:underline;text-underline-offset:2px;font-size:10px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:0;min-width:0}
+.ledger{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.toolbar{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);flex:none;min-width:0}
+.count{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.count b{font:500 11px var(--mono);color:var(--bone)}
+.chips{display:flex;gap:6px;overflow:hidden;flex:1;min-width:0}
+.chip{display:flex;align-items:center;gap:5px;height:23px;padding:0 7px;border:1px solid var(--line);border-radius:2px;font-size:10.5px;color:var(--bone);background:var(--raised);white-space:nowrap}
+.chip button{color:var(--muted);font-size:12px;line-height:1}
+.chip button:hover{color:var(--ember)}
+.tools{margin-left:auto;display:flex;gap:4px;flex:none}
+.tool{height:26px;padding:0 7px;border:1px solid var(--line);border-radius:2px;font-size:10.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.tool:hover{background:var(--raised);color:var(--bone)}
+.tool.on{border-color:var(--brass);color:var(--brass)}
+.tablewrap{flex:1;min-height:0;display:flex;flex-direction:column}
+.thead,.row{display:grid;grid-template-columns:var(--cols);align-items:center}
+.thead{height:32px;border-bottom:1px solid var(--line);flex:none;background:var(--ink);position:sticky;top:0;z-index:2}
+.th{font-size:11px;color:var(--muted);font-weight:500;padding:0 9px;display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;height:32px}
+.th:hover{color:var(--bone)}
+.th.num{justify-content:flex-end}
+.th.sorted{color:var(--brass)}
+.th .tri{font-size:7px}
+.tbody{flex:1;overflow:auto;min-height:0}
+.row{height:var(--row);border-bottom:1px solid rgba(53,45,34,.55);cursor:default;position:relative}
+.row:hover{background:rgba(36,30,21,.7)}
+.row.sel{background:var(--raised);box-shadow:inset 2px 0 0 var(--brass)}
+.row:focus-visible{outline:1px solid var(--brass);outline-offset:-1px}
+.cell{padding:0 9px;min-width:0;font-size:11.5px;color:var(--bone);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell.num{font:400 12px var(--mono);text-align:right;color:#D8CDB8}
+.cell.mut{color:var(--muted)}
+.namecell{display:flex;flex-direction:column;justify-content:center;line-height:1.15;padding:0 9px;min-width:0}
+.nm{font-size:13px;font-weight:500;color:var(--bone);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm.unnamed{font-style:italic;color:var(--muted);font-weight:400}
+.rf{font:400 10px var(--mono);color:var(--muted);letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.density-compact{--row:30px}
+.density-compact .rf{display:none}
+.density-compact .namecell{display:block;padding-top:7px}
+mark{background:transparent;color:var(--bone);border-bottom:1px solid var(--brass);padding-bottom:1px}
+.empty{flex:1;display:grid;place-items:center;padding:30px;text-align:center}
+.empty[hidden]{display:none}
+.empty .box{max-width:300px}
+.empty h3{font:400 20px var(--serif);margin:0 0 8px}
+.empty p{color:var(--muted);font-size:12px;margin:0 0 14px;line-height:1.6}
+.btn{height:28px;padding:0 10px;border:1px solid var(--line-strong);border-radius:2px;font-size:11px;color:var(--bone)}
+.btn:hover{background:var(--raised);border-color:var(--brass)}
+.btn.primary{border-color:var(--brass);color:var(--brass)}
+.inspector{display:flex;flex-direction:column;border-left:0;background:var(--cabinet);overflow:hidden;min-width:0}
+.insp-head,.plate,.tabs{flex:none}
+.insp-head{padding:16px 18px 12px}
+.kicker{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--muted);margin-bottom:5px}
+.packchip{font:400 8.5px var(--mono);border:1px solid var(--line);padding:1px 4px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.insp-head h2{font:400 25px/1.12 var(--serif);margin:0 0 7px;letter-spacing:.005em}
+.resref{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.resref code{font:400 9.5px var(--mono);letter-spacing:.03em;color:var(--muted);border:1px solid var(--line);padding:2px 5px;border-radius:2px}
+.resref .mini{font-size:9px;color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.resref .dup{font-size:9.5px;color:var(--muted);margin-left:auto}
+.plate{height:158px;margin:0 18px;border:1px solid var(--line);background:var(--ink);position:relative;display:grid;place-items:center;overflow:hidden}
+.plate .tick{position:absolute;width:7px;height:7px;border-color:var(--line-strong)}
+.plate .tl{top:5px;left:5px;border-top:1px solid;border-left:1px solid}
+.plate .tr{top:5px;right:5px;border-top:1px solid;border-right:1px solid}
+.plate .bl{bottom:5px;left:5px;border-bottom:1px solid;border-left:1px solid}
+.plate .br{bottom:5px;right:5px;border-bottom:1px solid;border-right:1px solid}
+.plate .cap{position:absolute;top:8px;left:10px;font:400 8px var(--mono);color:var(--muted);letter-spacing:.06em}
+.plate .state{position:absolute;top:8px;right:10px;font:400 8px var(--mono);color:var(--muted);letter-spacing:.04em}
+.plate svg{width:100%;height:100%}
+.plate .dice{text-align:center}
+.plate .dice b{display:block;font:400 34px/1 var(--mono);letter-spacing:-.02em;color:var(--bone)}
+.plate .dice span{display:block;margin-top:8px;font:400 8.5px var(--mono);color:var(--muted);letter-spacing:.04em}
+.tabs{display:flex;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);margin-top:12px}
+.tab{height:34px;font-size:11px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--bone)}
+.tab.on{color:var(--bone);border-bottom-color:var(--brass)}
+.tabbody{padding:14px 18px 26px;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4A3F2E transparent}
+.sect{margin-bottom:18px}
+.sect h4{font-size:10px;font-weight:500;color:var(--muted);margin:0 0 7px;letter-spacing:.02em}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.kv1{display:grid;grid-template-columns:1fr;gap:0}
+.kv1 .r{display:flex;justify-content:space-between;gap:10px;height:24px;align-items:baseline;border-bottom:1px solid rgba(53,45,34,.45)}
+.kv1 .k{font-size:10.5px;color:var(--muted)}
+.kv1 .v{font:400 11px var(--mono);color:var(--bone)}
+.kv3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px}
+.kv .r,.kv3 .r{display:flex;justify-content:space-between;gap:8px;height:24px;align-items:baseline;border-bottom:1px solid rgba(53,45,34,.45)}
+.kv .k,.kv3 .k{font-size:10.5px;color:var(--muted)}
+.kv .v,.kv3 .v{font:400 11px var(--mono);color:var(--bone);white-space:nowrap}
+.res{display:grid;grid-template-columns:46px 1fr 38px;align-items:center;gap:8px;height:20px}
+.res .rl{font-size:10px;color:var(--muted)}
+.res .bar{height:4px;background:#2B241A;position:relative;overflow:hidden}
+.res .bar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#4B4030}
+.res .bar i{position:absolute;top:0;bottom:0;background:var(--brass)}
+.res .bar i.neg{background:#B5563C}
+.res .rv{font:400 9.5px var(--mono);text-align:right;color:var(--bone)}
+.chips2{display:flex;flex-wrap:wrap;gap:5px}
+.tag2{border:1px solid var(--line);padding:3px 6px;font-size:9.5px;color:var(--muted);border-radius:2px}
+.tag2 b{font-weight:500;color:var(--bone)}
+.ref{display:grid;grid-template-columns:8px 80px 1fr auto;gap:8px;align-items:center;height:30px;border-bottom:1px solid rgba(53,45,34,.45);font-size:11px}
+.ref .st{width:5px;height:5px;border-radius:50%;border:1px solid var(--line-strong)}
+.ref .st.ok{background:var(--verdigris);border-color:var(--verdigris)}
+.ref .st.hollow{border-color:var(--muted)}
+.ref .rk{color:var(--muted);font-size:10.5px}
+.ref .rv{font:400 10.5px var(--mono);color:var(--bone);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ref .arr{color:var(--muted);font-size:10px;text-align:right}
+.absentTag{font:400 8px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.note{font-size:10.5px;color:var(--muted);line-height:1.55;border-left:1px solid var(--line);padding-left:9px;margin-top:8px}
+pre.raw{font:400 9.5px/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;background:var(--ink);border:1px solid var(--line);padding:10px;color:#C9BEAA;margin:0 0 10px}
+.mini2{font-size:9.5px;color:var(--muted);margin-top:6px}
+.effect{display:grid;grid-template-columns:34px 1fr;gap:8px;padding:7px 0;border-bottom:1px solid rgba(53,45,34,.45);font-size:10.5px}
+.effect .op{font:400 10px var(--mono);color:var(--brass)}
+.effect .en{color:var(--bone)}
+.effect .ep{font:400 9px var(--mono);color:var(--muted);margin-top:2px}
+.status{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:0 16px;font:400 9.5px var(--mono);color:var(--muted);background:var(--ink);white-space:nowrap;overflow:hidden}
+.status button{color:var(--muted);text-decoration:underline;text-underline-offset:2px;font:inherit}
+.status button:hover{color:var(--bone)}
+.status .r{display:flex;gap:14px;align-items:center}
+.bench{display:none;min-height:0;background:var(--ink)}
+.main.bench-mode{grid-template-columns:minmax(0,1fr);grid-template-rows:270px minmax(0,1fr)}
+.main.bench-mode .inspector{display:none}
+.main.bench-mode .ledger{border-right:0;border-bottom:1px solid var(--line)}
+.main.bench-mode .bench{display:grid;grid-template-rows:42px minmax(0,1fr) 42px 24px;min-height:0}
+.bench-head{display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);gap:12px}
+.bench-head .l{display:flex;align-items:baseline;gap:9px;min-width:0}
+.bench-kicker{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.bench-head b{font:400 17px var(--serif);letter-spacing:.02em}
+.bench-meta{font:400 9.5px var(--mono);color:var(--muted);white-space:nowrap}
+.bench-body{display:grid;grid-template-columns:minmax(0,1fr) 292px;min-height:0}
+.stage{position:relative;display:grid;place-items:center;overflow:auto;border-right:1px solid var(--line);background:
+  linear-gradient(to right,rgba(233,224,203,.045) 1px,transparent 1px) 0 0/8px 8px,
+  linear-gradient(to bottom,rgba(233,224,203,.045) 1px,transparent 1px) 0 0/8px 8px,
+  var(--ink)}
+.stage .cross{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(to right,transparent calc(50% - .5px),rgba(233,224,203,.05) 50%,transparent calc(50% + .5px)),
+  linear-gradient(to bottom,transparent calc(50% - .5px),rgba(233,224,203,.05) 50%,transparent calc(50% + .5px))}
+.stage canvas{image-rendering:pixelated;width:320px;height:320px;position:relative;z-index:1}
+.stage .tick{position:absolute;width:12px;height:12px;border-color:#4A3F2E;z-index:2}
+.stage .tl{top:10px;left:10px;border-top:1px solid;border-left:1px solid}
+.stage .tr{top:10px;right:10px;border-top:1px solid;border-right:1px solid}
+.stage .bl{bottom:10px;left:10px;border-bottom:1px solid;border-left:1px solid}
+.stage .br{bottom:10px;right:10px;border-bottom:1px solid;border-right:1px solid}
+.stage-cap{position:absolute;left:14px;right:14px;bottom:10px;display:flex;justify-content:space-between;font:400 8.5px var(--mono);color:var(--muted);letter-spacing:.04em;z-index:2;pointer-events:none}
+.controls{padding:12px 14px;display:flex;flex-direction:column;gap:9px;overflow-y:auto}
+.ctl{display:flex;align-items:center;gap:6px}
+.ctl .lab{font-size:9.5px;color:var(--muted);width:58px;flex:none}
+.ctl button,.ctl select{height:25px;border:1px solid var(--line);border-radius:2px;background:var(--ink);font-size:10px;color:var(--muted);padding:0 7px}
+.ctl button:hover{border-color:var(--line-strong);color:var(--bone)}
+.ctl button.on{border-color:var(--brass);color:var(--brass)}
+.ctl .play{width:30px;display:grid;place-items:center;color:var(--bone)}
+.seg{display:flex}
+.seg button{border-radius:0;border-right:0;padding:0 6px}
+.seg button:first-child{border-radius:2px 0 0 2px}
+.seg button:last-child{border-right:1px solid var(--line);border-radius:0 2px 2px 0}
+.seg button.on{background:var(--raised);border-color:var(--brass);color:var(--brass)}
+.pal-empty{display:inline-flex;align-items:center;height:25px;padding:0 8px;border:1px dashed var(--line);border-radius:2px;font:400 8.5px var(--mono);color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.strip{display:flex;align-items:center;gap:2px;padding:0 12px;border-top:1px solid var(--line);overflow-x:auto;overflow-y:hidden}
+.tickbtn{flex:none;width:8px;height:14px;background:#2B241A;border:0;padding:0}
+.tickbtn:nth-child(10n+1){height:20px}
+.tickbtn.on{background:var(--brass)}
+.tickbtn:hover{background:var(--line-strong)}
+.bench-note{display:flex;align-items:center;padding:0 14px;font-size:9px;color:var(--muted);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop{position:fixed;right:16px;bottom:38px;width:min(380px,calc(100vw - 24px));max-height:70vh;overflow:auto;background:var(--cabinet);border:1px solid var(--line-strong);box-shadow:0 14px 40px rgba(0,0,0,.55);padding:16px;z-index:40;display:none}
+.pop.open{display:block}
+.pop h3{font:400 18px var(--serif);margin:0 0 3px}
+.pop .sub{font-size:9.5px;color:var(--muted);margin-bottom:12px}
+.pop h4{font-size:9.5px;color:var(--muted);margin:13px 0 5px;letter-spacing:.03em}
+.pop p,.pop li{font-size:10.5px;color:#C9BEAA;line-height:1.55;margin:0 0 5px}
+.pop .dim{color:var(--muted)}
+.pop ul{margin:0;padding-left:14px}
+.pop code{font:400 9.5px var(--mono);color:var(--bone)}
+.palette{position:fixed;inset:0;background:rgba(7,6,4,.62);display:none;z-index:60;padding-top:11vh}
+.palette.open{display:block}
+.palbox{width:min(640px,92vw);margin:0 auto;background:var(--cabinet);border:1px solid var(--line-strong);box-shadow:0 24px 80px rgba(0,0,0,.7)}
+.palinput{display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--line)}
+.palinput input{flex:1;height:48px;background:none;border:0;outline:none;font-size:13px}
+.palinput input::placeholder{color:var(--muted)}
+.palres{max-height:52vh;overflow:auto;padding:6px}
+.pgroup{font-size:9px;color:var(--muted);padding:8px 9px 4px;letter-spacing:.04em}
+.pitem{display:grid;grid-template-columns:16px 1fr auto;gap:9px;align-items:center;padding:7px 9px;border-radius:2px;cursor:pointer}
+.pitem:hover,.pitem.on{background:var(--raised)}
+.pitem .pn{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pitem .pr{font:400 9px var(--mono);color:var(--muted)}
+.pitem .pk{font-size:9px;color:var(--muted)}
+.palfoot{display:flex;justify-content:space-between;padding:8px 12px;border-top:1px solid var(--line);font-size:9px;color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:44px;transform:translate(-50%,8px);background:var(--raised);border:1px solid var(--line-strong);color:var(--bone);font-size:10.5px;padding:7px 11px;border-radius:2px;opacity:0;pointer-events:none;transition:.16s ease;z-index:70}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:1439px){
+  .workspace{grid-template-columns:216px minmax(0,1fr)}
+  .search{max-width:320px}
+  .main{grid-template-columns:minmax(0,1fr) 360px}
+  .mode{padding:0 7px}
+}
+@media (min-width:1180px) and (max-width:1439px){.col-race,.col-xp{display:none}}
+@media (min-width:1024px) and (max-width:1179px){
+  body[data-kind="creatures"] .col-race,body[data-kind="creatures"] .col-cls,body[data-kind="creatures"] .col-lvl,body[data-kind="creatures"] .col-atk{display:none}
+  body[data-kind="creatures"] #thead,body[data-kind="creatures"] .row{grid-template-columns:minmax(0,1fr) 50px 42px 54px 54px}
+}
+@media (max-width:1179px){
+  .workspace{grid-template-columns:1fr}
+  .rail{display:none;position:fixed;top:56px;bottom:28px;left:0;width:280px;z-index:36;border-right:1px solid var(--line);box-shadow:18px 0 40px rgba(0,0,0,.35)}
+  .rail.open{display:flex}
+  .rail-close{display:flex}
+  .main{grid-template-columns:1fr}
+  .inspector{display:none;position:fixed;top:56px;bottom:28px;right:0;width:min(400px,92vw);z-index:37;border-left:1px solid var(--line);box-shadow:-18px 0 40px rgba(0,0,0,.45)}
+  .inspector.open{display:flex}
+  .insp-close{display:flex}
+  .kindbar{display:flex}
+  #filtersBtn{display:flex}
+  .modes .mode:nth-child(n+4){display:none}
+  .search{max-width:280px;width:280px;flex:0 1 280px;min-width:0}
+  .tablewrap{overflow:auto}
+  .tbody{overflow:visible}
+  .main.bench-mode{grid-template-rows:230px minmax(0,1fr)}
+  .bench-body{grid-template-columns:1fr}
+  .controls{border-top:1px solid var(--line)}
+}
+@media (max-width:1023px){
+  body[data-kind="creatures"] .col-race,body[data-kind="creatures"] .col-cls,body[data-kind="creatures"] .col-lvl,body[data-kind="creatures"] .col-atk,body[data-kind="creatures"] .col-xp{display:none}
+  body[data-kind="creatures"] #thead,body[data-kind="creatures"] .row{grid-template-columns:minmax(0,1fr) 50px 42px 54px}
+}
+@media (max-width:700px){
+  .brand span{display:none}
+  .modes .mode:nth-child(n+2){display:none}
+  .pack{font-size:10px;padding:0 6px}
+  .search{width:auto;max-width:none;flex:1 1 120px;min-width:120px}
+  .search .kbd-palette{display:none}
+  .topbar{gap:10px;padding:0 10px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><b>Raven</b><span>Workbench</span></div>
+    <nav class="modes" aria-label="Modes">
+      <button class="mode on">Browse</button><button class="mode">Connect</button><button class="mode">Compare</button><button class="mode">Author</button><button class="mode">Play</button><button class="mode">Collaborate</button>
+    </nav>
+    <label class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Search creatures by name or resref" aria-label="Search">
+      <button class="qclear" id="qclear" aria-label="Clear search" hidden>×</button>
+      <kbd id="slashKey">/</kbd>
+      <kbd class="kbd-palette" id="paletteKey" title="Command palette">⌘K</kbd>
+    </label>
+    <button class="pack" id="packBtn"><span class="dot"></span>BG2 · full <span style="color:var(--muted)">▾</span></button>
+    <button class="iconbtn" id="notesBtn" title="Data notes" aria-label="Data notes">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.1"/></svg>
+    </button>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail" id="rail">
+      <button class="rail-close" id="railClose" aria-label="Close filters">×</button>
+      <div class="rail-scroll">
+        <div class="rail-label">Library</div>
+        <div id="kinds"></div>
+        <div class="rail-rule"></div>
+        <button class="kind" data-kind="animations" id="animKind">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6h3v12H4zM10 9l8 3-8 3z"/></svg>
+          <span>Animations</span><span class="tag">BAM</span>
+        </button>
+        <div class="rail-label" style="margin-top:16px">Filters <button id="clearFacets">Clear</button></div>
+        <div id="facets"></div>
+      </div>
+      <div class="rail-foot">
+        <b>BG2 · full extraction</b>
+        <span>CD1–4 + ToB · hash not supplied</span>
+        <button id="notesBtn2">Data notes</button>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <section class="ledger">
+        <div class="kindbar" id="kindbar"></div>
+        <div class="toolbar">
+          <span class="count" id="count"></span>
+          <div class="chips" id="chips"></div>
+          <div class="tools">
+            <button class="tool" id="filtersBtn" title="Filters">Filters</button>
+            <button class="tool" id="densityBtn" title="Toggle density">Comfortable</button>
+          </div>
+        </div>
+        <div class="tablewrap">
+          <div class="thead" id="thead" role="row"></div>
+          <div class="tbody" id="tbody" role="grid" tabindex="0" aria-label="Results"></div>
+        </div>
+        <div class="empty" id="empty" hidden><div class="box">
+          <h3 id="emptyTitle">No matches</h3>
+          <p id="emptyText">No records match the current search and filters.</p>
+          <button class="btn primary" id="emptyClear">Clear search and filters</button>
+        </div></div>
+      </section>
+
+      <aside class="inspector" id="inspector" aria-label="Inspector"></aside>
+
+      <section class="bench" id="bench" aria-label="Animation bench">
+        <div class="bench-head">
+          <div class="l"><span class="bench-kicker">Specimen plate</span><b id="benchTitle">MDGU1SAE</b><span class="bench-meta" id="benchMeta"></span></div>
+          <div class="bench-meta">manifest-cd2.csv · 827 BAMs · 308,319 frames</div>
+        </div>
+        <div class="bench-body">
+          <div class="stage" id="stage">
+            <span class="cross"></span>
+            <span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span>
+            <canvas id="bam" width="160" height="160"></canvas>
+            <div class="stage-cap"><span id="frameCap">FRAME 01 / 12</span><span id="zoomCap">2×</span></div>
+          </div>
+          <div class="controls">
+            <div class="ctl">
+              <button class="play" id="play" aria-label="Pause"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h4v16H7zM14 4h4v16h-4z"/></svg></button>
+              <button id="prev" aria-label="Previous frame">‹</button>
+              <button id="next" aria-label="Next frame">›</button>
+              <span class="lab" style="margin-left:auto">preview fps</span>
+            </div>
+            <div class="ctl"><span class="lab">Rate</span><div class="seg" id="fps">
+              <button data-fps="6">6</button><button data-fps="12" class="on">12</button><button data-fps="15">15</button><button data-fps="30">30</button>
+            </div></div>
+            <div class="ctl"><span class="lab">Playback</span>
+              <button data-t="loop" class="on">Loop</button><button data-t="onion">Onion</button><button data-t="bounds">Bounds</button>
+            </div>
+            <div class="ctl"><span class="lab">Zoom</span><div class="seg" id="zoom">
+              <button data-z="1">1×</button><button data-z="2" class="on">2×</button><button data-z="4">4×</button>
+            </div></div>
+            <div class="ctl"><span class="lab">Cycle</span><select id="cycle"></select></div>
+            <div class="ctl"><span class="lab">Palette</span><span class="pal-empty" title="No BAM palette is available for placeholder frames">palette unavailable</span></div>
+            <div class="note" style="margin-top:2px">Cycles are counts only. The manifest has no direction/action or frame-range semantics, so the viewer labels them <code style="font:9px var(--mono)">Cycle 1…N</code>, never “attack” or “walk”. Choosing one restarts the preview at frame 1.</div>
+          </div>
+        </div>
+        <div class="strip" id="strip" aria-label="Frames"></div>
+        <div class="bench-note">Placeholder frame set for layout review — the 827 BAMs and their PNG frames live on the VM, not in ~/Downloads/baldur. Manifest counts are real; these frames are not extracted art.</div>
+      </section>
+    </main>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+
+  <footer class="status">
+    <span id="statusL">20 rows · — ms · FTS5 planned · design fixture</span>
+    <span class="r"><span>BG2 full extraction</span><span>production 3,195 / 1,990 / 981 / 827 BAMs</span><button id="notesBtn3">Data notes</button></span>
+  </footer>
+</div>
+
+<div class="pop" id="notes">
+  <h3>Data notes</h3>
+  <div class="sub">What this extraction knows, and what it does not.</div>
+  <h4>Coverage</h4>
+  <p>Complete BG2 per owner: CD1–4 and Throne of Bhaal, hash-verified. The README’s coverage section is stale and is not used. <b>No hash file is present in this folder</b>, so the pack shows “hash not supplied” rather than a guessed digest.</p>
+  <p>Rows: <b>3,195 / 1,990 / 981</b> creatures / items / spells; 827 BAMs.</p>
+  <p>Packs: <b>BG2 full extraction</b> imported. <span class="dim">IWD2 — no pack imported, disabled.</span></p>
+  <h4>Animation manifest</h4>
+  <p>827 BAMs, <b>308,319 frames</b> by the manifest’s frames column, 42,119 cycles. The extractor’s type map writes a <code>.tis</code> extension; that label is wrong. README’s 291,051 frame total does not match the manifest.</p>
+  <p class="dim"><b>BAM caveat:</b> the 827-BAM identity is owner-supplied. No <code>BAMC</code> signature or source file exists locally to verify; the CSV extension is not evidence.</p>
+  <h4>Known gaps</h4>
+  <ul>
+    <li>Unnamed: 32 creatures, 132 items, 250 spells. Resrefs are shown instead.</li>
+    <li>Name repeats: 2,219 creature rows, 763 item rows, 414 spell rows share a non-empty name (1,415 / 1,262 / 450 distinct).</li>
+    <li><code>min_level</code> is 0 for every item — not extracted, not zero.</li>
+    <li>No creature→BAM mapping and no creature stills in the icon manifest.</li>
+    <li>Icons: 1,112 of 1,990 items; 332 of 981 spells.</li>
+  </ul>
+  <h4>Normalization</h4>
+  <p>THAC0 and resistances are signed bytes read as unsigned: 254 means −2; 231 means −25. The importer must normalize and keep the raw byte for the Raw tab. One creature has <code>attacks = 255</code> (invalid sentinel).</p>
+  <p class="dim">This static page filters fixtures in JavaScript. FTS5 is the planned production engine; it is not what this page runs.</p>
+  <h4>Provenance</h4>
+  <p>Source: full BG2 install (CD1–4 + ToB) through the extractor. Record screens use disclosed fixtures; the animation screen reads <code>manifest-cd2.csv</code> and the icon notes read <code>icons/manifest.csv</code>. Production reads <code>creatures.csv</code>, <code>items.csv</code>, <code>spells.csv</code>, <code>manifest-cd2.csv</code>, and <code>icons/manifest.csv</code>. No input hash file is present locally; the production import writes the digest into <code>source_pack</code>.</p>
+</div>
+
+<div class="palette" id="palette">
+  <div class="palbox">
+    <div class="palinput">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <input id="pq" placeholder="Search all kinds — name or resref" autocomplete="off" spellcheck="false">
+      <kbd>esc</kbd>
+    </div>
+    <div class="palres" id="pres"></div>
+    <div class="palfoot"><span>↑↓ move · ↵ open</span><span>Search all kinds</span></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CLASS={FIGHTER:"Fighter",MAGE:"Mage",THIEF:"Thief",CLERIC:"Cleric",INNOCENT:"Innocent",MONSTER:"Monster"};
+const RACE={HUMAN:"Human",ELF:"Elf",DWARF:"Dwarf",HALFLING:"Halfling",DEMONIC:"Demonic"};
+const ALIGN={LAWFUL_NEUTRAL:"Lawful neutral",NEUTRAL:"Neutral",NEUTRAL_EVIL:"Neutral evil",CHAOTIC_EVIL:"Chaotic evil",LAWFUL_EVIL:"Lawful evil",CHAOTIC_NEUTRAL:"Chaotic neutral",LAWFUL_GOOD:"Lawful good",NEUTRAL_GOOD:"Neutral good",CHAOTIC_GOOD:"Chaotic good"};
+const ITEMTYPE={0:"Books/misc",1:"Amulets",2:"Armor",3:"Belts",4:"Boots",6:"Bracers",8:"Keys",9:"Potions",10:"Rings",11:"Scrolls",12:"Shields",16:"Daggers",20:"Large swords",25:"Axes",28:"Natural weapons",35:"Wands"};
+const SCHOOL={0:"None",1:"Abjuration",2:"Conjuration",3:"Divination",4:"Enchantment",5:"Illusion",6:"Invocation",7:"Necromancy",8:"Alteration",9:"Generalist"};
+const SPELLTYPE={0:"Special",1:"Wizard",2:"Priest",3:"Psionic",4:"Innate"};
+const DTYPE={0:"none",1:"piercing/magic",2:"blunt",3:"slashing",4:"ranged",5:"fists",6:"piercing/blunt",7:"piercing/slashing",8:"blunt/slashing"};
+const OPCODES={12:"HP: Damage",174:"Play sound",215:"Play 3D effect",141:"Lighting effects",177:"Use EFF file",142:"Effect icon",139:"Display string",112:"Remove item",50:"Glow by RGB",9:"Glow pulse",101:"Protection from opcode",172:"Remove spell"};
+
+const DATA={
+  creatures:[
+    {file:"EMBERWD.CRE",name:"Ember Warden",cls:"FIGHTER",race:"HUMAN",lvl:9,hp:88,ac:2,acNat:2,thac0:11,atk:2,xp:4000,gold:120,saves:{death:8,wand:9,poly:10,breath:9,spell:11},res:{fire:75,cold:0,elec:0,acid:0,magic:10,slash:20,crush:0,pierce:0,missile:0},stats:{str:18,dex:16,con:17,int:10,wis:12,cha:9},align:"LAWFUL_NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"WARDEN",gender:"MALE",kit:"0x40000000",deathvar:"emberwd",dialog:"emberwd",script:"emberwd"},
+    {file:"SLTTHRLL.CRE",name:"Saltbound Thrall",cls:"FIGHTER",race:"HUMAN",lvl:4,hp:32,ac:8,acNat:8,thac0:17,atk:1,xp:120,gold:0,saves:{death:13,wand:14,poly:15,breath:16,spell:17},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:15,dex:11,con:14,int:8,wis:9,cha:7},align:"NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"THRALL",gender:"MALE",kit:"0x0",deathvar:"sltthrll",dialog:"sltthrll",script:"sltthrll"},
+    {file:"QUIETMSN.CRE",name:"The Quiet Mason",cls:"INNOCENT",race:"DWARF",lvl:3,hp:24,ac:10,acNat:10,thac0:19,atk:1,xp:0,gold:12,saves:{death:10,wand:11,poly:12,breath:13,spell:14},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:14,dex:9,con:16,int:12,wis:15,cha:10},align:"LAWFUL_NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"MASON",gender:"MALE",kit:"0x0",deathvar:"quietmsn",dialog:"quietmsn",script:"quietmsn"},
+    {file:"GLOAMHND.CRE",name:"Gloam Hound",cls:"MONSTER",race:"DEMONIC",lvl:6,hp:45,ac:4,acNat:4,thac0:15,atk:3,xp:650,gold:0,saves:{death:11,wand:12,poly:13,breath:12,spell:14},res:{fire:50,cold:-25,elec:0,acid:0,magic:25,slash:0,crush:0,pierce:0,missile:0},stats:{str:17,dex:15,con:15,int:5,wis:6,cha:4},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"MONSTER",specific:"HOUND",gender:"NONE",kit:"0x0",deathvar:"gloamhnd",dialog:"",script:"gloamhnd"},
+    {file:"GLOAMHK.CRE",name:"Gloam Hound",cls:"MONSTER",race:"DEMONIC",lvl:8,hp:58,ac:2,acNat:2,thac0:13,atk:3,xp:900,gold:0,saves:{death:10,wand:11,poly:12,breath:11,spell:13},res:{fire:75,cold:-50,elec:0,acid:0,magic:35,slash:0,crush:0,pierce:0,missile:0},stats:{str:19,dex:17,con:17,int:5,wis:6,cha:4},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"MONSTER",specific:"HOUND",gender:"NONE",kit:"0x0",deathvar:"gloamhk",dialog:"",script:"gloamhk"},
+    {file:"ASHPRST.CRE",name:"Ash Priest",cls:"CLERIC",race:"HUMAN",lvl:7,hp:54,ac:6,acNat:6,thac0:16,atk:1,xp:1400,gold:60,saves:{death:9,wand:10,poly:11,breath:12,spell:13},res:{fire:25,cold:0,elec:0,acid:0,magic:20,slash:0,crush:0,pierce:0,missile:0},stats:{str:12,dex:12,con:14,int:11,wis:17,cha:13},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"HUMAN",specific:"PRIEST",gender:"FEMALE",kit:"0x800000",deathvar:"ashprst",dialog:"ashprst",script:"ashprst"},
+    {file:"MIRRORWN.CRE",name:"Mirror Warden",cls:"MAGE",race:"ELF",lvl:11,hp:44,ac:9,acNat:9,thac0:19,atk:1,xp:3000,gold:0,saves:{death:12,wand:13,poly:14,breath:15,spell:16},res:{fire:0,cold:0,elec:0,acid:0,magic:40,slash:0,crush:0,pierce:0,missile:0},stats:{str:9,dex:15,con:10,int:18,wis:13,cha:12},align:"CHAOTIC_NEUTRAL",ea:"ENEMY",general:"HUMAN",specific:"WARDEN",gender:"FEMALE",kit:"0x4000000",deathvar:"mirrorwn",dialog:"mirrorwn",script:"mirrorwn"},
+    {file:"DUSKBLD.CRE",name:"Dusk Blade",cls:"THIEF",race:"HALFLING",lvl:8,hp:40,ac:3,acNat:3,thac0:14,atk:2,xp:1200,gold:35,saves:{death:9,wand:10,poly:11,breath:12,spell:13},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:13,dex:19,con:13,int:10,wis:9,cha:10},align:"CHAOTIC_NEUTRAL",ea:"ENEMY",general:"HUMAN",specific:"BLADE",gender:"MALE",kit:"0x10000000",deathvar:"duskbld",dialog:"duskbld",script:"duskbld"},
+    {file:"CREA0001.CRE",name:"",cls:"MAGE",race:"ELF",lvl:2,hp:14,ac:10,acNat:10,thac0:20,atk:1,xp:35,gold:0,saves:{death:14,wand:15,poly:16,breath:17,spell:18},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:8,dex:12,con:9,int:14,wis:10,cha:8},align:"NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"NONE",gender:"FEMALE",kit:"0x0",deathvar:"",dialog:"",script:""},
+    {file:"CINDACL.CRE",name:"Cinder Acolyte",cls:"CLERIC",race:"HUMAN",lvl:5,hp:38,ac:7,acNat:7,thac0:18,atk:1,xp:420,gold:25,saves:{death:11,wand:12,poly:13,breath:13,spell:14},res:{fire:50,cold:0,elec:0,acid:0,magic:10,slash:0,crush:0,pierce:0,missile:0},stats:{str:13,dex:12,con:14,int:10,wis:16,cha:11},align:"LAWFUL_EVIL",ea:"ENEMY",general:"HUMAN",specific:"ACOLYTE",gender:"FEMALE",kit:"0x800000",deathvar:"cindacl",dialog:"cindacl",script:"cindacl"},
+    {file:"PALECHR.CRE",name:"Pale Chorus",cls:"MAGE",race:"ELF",lvl:6,hp:30,ac:9,acNat:9,thac0:20,atk:1,xp:800,gold:0,saves:{death:13,wand:14,poly:15,breath:15,spell:16},res:{fire:0,cold:25,elec:0,acid:0,magic:30,slash:0,crush:0,pierce:0,missile:0},stats:{str:8,dex:14,con:9,int:17,wis:11,cha:13},align:"CHAOTIC_EVIL",ea:"ENEMY",general:"HUMAN",specific:"CHORUS",gender:"NONE",kit:"0x4000000",deathvar:"palechr",dialog:"palechr",script:"palechr"},
+    {file:"IRONVRG.CRE",name:"Iron Verger",cls:"FIGHTER",race:"DWARF",lvl:10,hp:104,ac:0,acNat:2,thac0:9,atk:2,xp:5000,gold:200,saves:{death:7,wand:8,poly:9,breath:8,spell:10},res:{fire:10,cold:10,elec:0,acid:0,magic:15,slash:25,crush:15,pierce:10,missile:10},stats:{str:19,dex:13,con:19,int:9,wis:12,cha:8},align:"LAWFUL_NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"VERGER",gender:"MALE",kit:"0x40000000",deathvar:"ironvrg",dialog:"ironvrg",script:"ironvrg"},
+    {file:"MARSHSTK.CRE",name:"Marsh Stalker",cls:"THIEF",race:"HALFLING",lvl:7,hp:36,ac:5,acNat:5,thac0:16,atk:2,xp:900,gold:40,saves:{death:10,wand:11,poly:12,breath:12,spell:13},res:{fire:0,cold:0,elec:0,acid:20,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:12,dex:18,con:12,int:11,wis:10,cha:9},align:"CHAOTIC_NEUTRAL",ea:"ENEMY",general:"HUMAN",specific:"STALKER",gender:"MALE",kit:"0x10000000",deathvar:"marshstk",dialog:"marshstk",script:"marshstk"},
+    {file:"UNLIT.CRE",name:"The Unlit",cls:"MONSTER",race:"DEMONIC",lvl:12,hp:132,ac:-2,acNat:-2,thac0:8,atk:3,xp:9000,gold:0,saves:{death:8,wand:9,poly:10,breath:9,spell:11},res:{fire:100,cold:-25,elec:25,acid:25,magic:50,slash:20,crush:20,pierce:20,missile:20},stats:{str:21,dex:16,con:20,int:12,wis:14,cha:6},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"MONSTER",specific:"UNLIT",gender:"NONE",kit:"0x0",deathvar:"unlit",dialog:"",script:"unlit"},
+    {file:"SALTWIDW.CRE",name:"Salt Widow",cls:"MONSTER",race:"DEMONIC",lvl:9,hp:76,ac:3,acNat:3,thac0:12,atk:2,xp:2200,gold:0,saves:{death:9,wand:10,poly:11,breath:11,spell:12},res:{fire:0,cold:50,elec:0,acid:75,magic:25,slash:0,crush:0,pierce:0,missile:0},stats:{str:16,dex:17,con:16,int:7,wis:8,cha:5},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"MONSTER",specific:"WIDOW",gender:"FEMALE",kit:"0x0",deathvar:"saltwidw",dialog:"",script:"saltwidw"},
+    {file:"LANTBRR.CRE",name:"Lantern Bearer",cls:"INNOCENT",race:"HUMAN",lvl:2,hp:16,ac:10,acNat:10,thac0:20,atk:1,xp:0,gold:8,saves:{death:14,wand:15,poly:16,breath:16,spell:17},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:10,dex:11,con:11,int:12,wis:13,cha:12},align:"NEUTRAL_GOOD",ea:"NEUTRAL",general:"HUMAN",specific:"BEARER",gender:"FEMALE",kit:"0x0",deathvar:"lantbrr",dialog:"lantbrr",script:"lantbrr"},
+    {file:"DUSKRNR.CRE",name:"Dusk Runner",cls:"THIEF",race:"ELF",lvl:6,hp:34,ac:4,acNat:4,thac0:17,atk:2,xp:700,gold:15,saves:{death:11,wand:12,poly:13,breath:13,spell:14},res:{fire:0,cold:0,elec:0,acid:0,magic:10,slash:0,crush:0,pierce:0,missile:0},stats:{str:12,dex:19,con:11,int:12,wis:9,cha:11},align:"CHAOTIC_NEUTRAL",ea:"ENEMY",general:"HUMAN",specific:"RUNNER",gender:"MALE",kit:"0x10000000",deathvar:"duskrnr",dialog:"duskrnr",script:"duskrnr"},
+    {file:"HOLWMSN.CRE",name:"Hollow Mason",cls:"INNOCENT",race:"DWARF",lvl:4,hp:28,ac:9,acNat:9,thac0:19,atk:1,xp:0,gold:30,saves:{death:12,wand:13,poly:14,breath:14,spell:15},res:{fire:0,cold:0,elec:0,acid:0,magic:0,slash:0,crush:0,pierce:0,missile:0},stats:{str:15,dex:10,con:17,int:11,wis:14,cha:9},align:"LAWFUL_NEUTRAL",ea:"NEUTRAL",general:"HUMAN",specific:"MASON",gender:"MALE",kit:"0x0",deathvar:"holwmsn",dialog:"holwmsn",script:"holwmsn"},
+    {file:"ASHHND.CRE",name:"Ash Hound",cls:"MONSTER",race:"DEMONIC",lvl:5,hp:39,ac:5,acNat:5,thac0:16,atk:2,xp:480,gold:0,saves:{death:12,wand:13,poly:14,breath:14,spell:15},res:{fire:75,cold:-50,elec:0,acid:0,magic:25,slash:0,crush:0,pierce:0,missile:0},stats:{str:16,dex:15,con:14,int:5,wis:6,cha:4},align:"NEUTRAL_EVIL",ea:"ENEMY",general:"MONSTER",specific:"HOUND",gender:"NONE",kit:"0x0",deathvar:"ashhnd",dialog:"",script:"ashhnd"},
+    {file:"GLASSWRD.CRE",name:"Glass Warden",cls:"MAGE",race:"HUMAN",lvl:9,hp:41,ac:8,acNat:8,thac0:19,atk:1,xp:2400,gold:0,saves:{death:12,wand:13,poly:14,breath:14,spell:15},res:{fire:0,cold:0,elec:0,acid:0,magic:35,slash:0,crush:0,pierce:0,missile:0},stats:{str:9,dex:13,con:10,int:18,wis:12,cha:10},align:"CHAOTIC_EVIL",ea:"ENEMY",general:"HUMAN",specific:"WARDEN",gender:"FEMALE",kit:"0x4000000",deathvar:"glasswrd",dialog:"glasswrd",script:"glasswrd"}
+  ],
+  items:[
+    {file:"LANT9HR.ITM",name:"Lantern of the Ninth Hour",type:0,price:120,weight:2,stack:1,enchant:0,dmg:""},
+    {file:"CHIPFANG.ITM",name:"Chipped Fang",type:16,price:3,weight:1,stack:1,enchant:0,dmg:"1d4+0 type1 thac0+0 spd2 rng0 atk1"},
+    {file:"SLTIRN.ITM",name:"Salt-Iron Cuirass",type:2,price:3000,weight:25,stack:1,enchant:2,dmg:""},
+    {file:"WYFRKNOT.ITM",name:"Wayfarer's Knot of the Ninth Hour, Bound in Salt",type:3,price:45,weight:1,stack:1,enchant:1,dmg:""},
+    {file:"ASHROD.ITM",name:"Ashen Rod",type:35,price:8000,weight:3,stack:1,enchant:0,dmg:""},
+    {file:"GLASSKEY.ITM",name:"Glass Key",type:8,price:0,weight:0,stack:1,enchant:0,dmg:""},
+    {file:"SCRL9XX.ITM",name:"",type:11,price:150,weight:0,stack:1,enchant:0,dmg:""},
+    {file:"DUSKRING.ITM",name:"Dusk Ring",type:10,price:2500,weight:0,stack:1,enchant:3,dmg:""}
+  ],
+  spells:[
+    {file:"ASHHALO.SPL",name:"Ashen Halo",type:2,school:1,level:3,cast:3,range:0,effects:"12(p1=5,p2=4194304,dur=0); 142(p1=0,p2=41,dur=6)"},
+    {file:"TIDEMIN.SPL",name:"Tide of Small Hours",type:1,school:2,level:4,cast:4,range:40,effects:"174(p1=0,p2=0,dur=0); 12(p1=8,p2=4194304,dur=0)"},
+    {file:"SPWI913.SPL",name:"",type:1,school:6,level:9,cast:9,range:0,effects:"215(p1=0,p2=0,dur=0); 141(p1=0,p2=3,dur=12)"},
+    {file:"MIRRORWD.SPL",name:"Mirror Ward",type:1,school:1,level:5,cast:5,range:0,effects:"101(p1=0,p2=12,dur=18)"},
+    {file:"GLOAMVEIL.SPL",name:"Gloam Veil",type:1,school:5,level:2,cast:2,range:0,effects:"142(p1=0,p2=17,dur=24)"},
+    {file:"EMBERCHN.SPL",name:"Ember Chain",type:1,school:6,level:6,cast:6,range:60,effects:"12(p1=10,p2=4194304,dur=0); 174(p1=0,p2=0,dur=0); 141(p1=0,p2=3,dur=6)"},
+    {file:"SALTWARD.SPL",name:"Salt Ward",type:2,school:1,level:2,cast:2,range:0,effects:"101(p1=0,p2=12,dur=12)"},
+    {file:"DUSKSTEP.SPL",name:"Dusk Step",type:4,school:8,level:1,cast:1,range:0,effects:"215(p1=0,p2=0,dur=0)"}
+  ],
+  animations:[
+    {resref:"MDGU1SXE",frames:9,cycles:8},{resref:"MDGU1SAE",frames:12,cycles:8},{resref:"ASQUG1E",frames:24,cycles:48},{resref:"ABIRG1",frames:36,cycles:18},
+    {resref:"AMOOG2",frames:45,cycles:55},{resref:"AEAGG1",frames:63,cycles:18},{resref:"MDOPG1",frames:120,cycles:48},{resref:"MSNKG1",frames:945,cycles:54}
+  ]
+};
+const KIND_META={
+  creatures:{label:"creature",plural:"creatures",icon:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><circle cx="12" cy="12" r="2"/></svg>',placeholder:"Search creatures by name or resref"},
+  items:{label:"item",plural:"items",icon:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 3l9 9-9 9-9-9z"/></svg>',placeholder:"Search items by name or resref"},
+  spells:{label:"spell",plural:"spells",icon:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></svg>',placeholder:"Search spells by name or resref"},
+  animations:{label:"animation",plural:"animations",icon:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6h3v12H4zM10 9l8 3-8 3z"/></svg>',placeholder:"Search animations by resref"}
+};
+const COLS={
+  creatures:{grid:"minmax(206px,2fr) 104px 92px 42px 50px 46px 54px 40px 62px",gridNarrow:"minmax(200px,2fr) 104px 42px 50px 46px 54px 40px",cols:[
+    {k:"name",l:"Name"},{k:"cls",l:"Class"},{k:"race",l:"Race"},{k:"lvl",l:"Lvl",num:1},{k:"hp",l:"HP",num:1},{k:"ac",l:"AC",num:1},{k:"thac0",l:"THAC0",num:1},{k:"atk",l:"Atk",num:1},{k:"xp",l:"XP",num:1}]},
+  items:{grid:"minmax(230px,2fr) 112px 46px 104px 56px 64px",gridNarrow:"minmax(200px,2fr) 100px 46px 96px 50px 58px",cols:[
+    {k:"name",l:"Name"},{k:"type",l:"Type"},{k:"enchant",l:"Ench",num:1},{k:"damage",l:"Damage"},{k:"weight",l:"Weight",num:1},{k:"price",l:"Price",num:1}]},
+  spells:{grid:"minmax(230px,2fr) 82px 104px 42px 46px 50px 54px",gridNarrow:"minmax(200px,2fr) 76px 96px 42px 44px 46px 50px",cols:[
+    {k:"name",l:"Name"},{k:"type",l:"Type"},{k:"school",l:"School"},{k:"level",l:"Level",num:1},{k:"cast",l:"Cast",num:1},{k:"range",l:"Range",num:1},{k:"effects",l:"Effects",num:1}]},
+  animations:{grid:"minmax(220px,2fr) 90px 80px 120px 1fr",gridNarrow:"minmax(200px,2fr) 64px 56px 80px 64px",cols:[
+    {k:"resref",l:"Resref"},{k:"frames",l:"Frames",num:1},{k:"cycles",l:"Cycles",num:1},{k:"frange",l:"Frame range"},{k:"note",l:"Source"}]}
+};
+const state={kind:"creatures",q:"",tab:"summary",density:"comfortable",sort:{creatures:{k:"name",d:1},items:{k:"name",d:1},spells:{k:"name",d:1},animations:{k:"resref",d:1}},filters:{creatures:{},items:{},spells:{},animations:{}},selected:{creatures:"EMBERWD.CRE",items:"CHIPFANG.ITM",spells:"ASHHALO.SPL",animations:"MDGU1SAE"},frame:0,fps:12,playing:!matchMedia("(prefers-reduced-motion: reduce)").matches,loop:true,cycle:0,palIndex:0,onion:false,bounds:false,zoom:2,last:0,acc:0};
+const byId=(k,id)=>DATA[k].find(r=>r.file===id||r.resref===id)||DATA[k][0];
+const displayName=r=>r.name||"Unnamed";
+const label=(map,v)=>map[v]??v;
+const fmt=n=>Number(n).toLocaleString("en-US");
+
+function facetDefs(kind){
+  if(kind==="creatures")return[
+    {key:"cls",label:"Class",get:r=>label(CLASS,r.cls)},
+    {key:"race",label:"Race",get:r=>label(RACE,r.race)},
+    {key:"align",label:"Alignment",get:r=>label(ALIGN,r.align)},
+    {key:"named",label:"Name",get:r=>r.name?"Named":"Missing name"}
+  ];
+  if(kind==="items")return[
+    {key:"type",label:"Type",get:r=>label(ITEMTYPE,r.type)},
+    {key:"enchant",label:"Enchantment",get:r=>r.enchant===0?"0":r.enchant>=3?"+3 or higher":`+${r.enchant}`},
+    {key:"named",label:"Name",get:r=>r.name?"Named":"Missing name"}
+  ];
+  if(kind==="spells")return[
+    {key:"type",label:"Type",get:r=>label(SPELLTYPE,r.type)},
+    {key:"school",label:"School",get:r=>label(SCHOOL,r.school)},
+    {key:"level",label:"Level",get:r=>String(r.level)},
+    {key:"named",label:"Name",get:r=>r.name?"Named":"Missing name"}
+  ];
+  return[
+    {key:"cycles",label:"Cycles",get:r=>r.cycles<=8?"1–8":r.cycles<=24?"9–24":r.cycles<=54?"25–54":"55+"},
+    {key:"frames",label:"Frames",get:r=>r.frames<100?"<100":r.frames<=500?"100–500":"500+"}
+  ];
+}
+function searchText(r,kind){
+  if(kind==="creatures")return [r.name,r.file,label(CLASS,r.cls),label(RACE,r.race),label(ALIGN,r.align)].join(" ");
+  if(kind==="items")return [r.name,r.file,label(ITEMTYPE,r.type)].join(" ");
+  if(kind==="spells")return [r.name,r.file,label(SPELLTYPE,r.type),label(SCHOOL,r.school)].join(" ");
+  return [r.resref].join(" ");
+}
+function matchesQuery(r,kind,q){
+  const toks=q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if(!toks.length)return true;
+  const hay=searchText(r,kind).toLowerCase();
+  return toks.every(t=>hay.includes(t));
+}
+function matchesFacets(r,kind,except){
+  const defs=facetDefs(kind), active=state.filters[kind]||{};
+  return defs.every(d=>{
+    if(d.key===except)return true;
+    const set=active[d.key];
+    if(!set||!set.size)return true;
+    return set.has(d.get(r));
+  });
+}
+function filtered(kind){
+  return DATA[kind].filter(r=>matchesQuery(r,kind,state.q)&&matchesFacets(r,kind));
+}
+function sorted(kind,rows){
+  const s=state.sort[kind];
+  const get=r=>{
+    if(s.k==="name")return (r.name||r.resref||"").toLowerCase();
+    if(s.k==="resref")return r.resref;
+    if(s.k==="cls"||s.k==="race")return label(s.k==="cls"?CLASS:RACE,r[s.k]);
+    if(s.k==="type")return kind==="items"?label(ITEMTYPE,r.type):label(SPELLTYPE,r.type);
+    if(s.k==="school")return label(SCHOOL,r.school);
+    if(s.k==="damage")return r.dmg||"";
+    if(s.k==="frange")return r.frames;
+    if(s.k==="note")return "manifest";
+    return r[s.k];
+  };
+  return [...rows].sort((a,b)=>{
+    const A=get(a),B=get(b);
+    if(A===B)return String(a.file||a.resref).localeCompare(String(b.file||b.resref));
+    if(typeof A==="number"&&typeof B==="number")return (A-B)*s.d;
+    return String(A).localeCompare(String(B))*s.d;
+  });
+}
+function hl(text,q){
+  const t=esc(text), needle=(q||"").trim().split(/\s+/).filter(Boolean)[0];
+  if(!needle)return t;
+  const i=t.toLowerCase().indexOf(esc(needle).toLowerCase());
+  if(i<0)return t;
+  const n=esc(needle).length;
+  return t.slice(0,i)+"<mark>"+t.slice(i,i+n)+"</mark>"+t.slice(i+n);
+}
+function damageDice(str){
+  const m=(str||"").match(/(\d+d\d+)\s*([+-]\s*\d+)?/i);
+  if(!m)return "";
+  const bonus=(m[2]||"").replace(/\s/g,"");
+  return m[1]+(bonus&&bonus!=="+0"?bonus:"");
+}
+function parseDamage(str){
+  const m=(str||"").match(/(\d+)d(\d+)([+-]\d+)?\s*type(\d+)\s*thac0([+-]?\d+)\s*spd(\d+)\s*rng(\d+)\s*atk(\d+)/i);
+  return m?{n:+m[1],s:+m[2],bonus:m[3]?+m[3]:0,type:+m[4],thac0:+m[5],spd:+m[6],rng:+m[7],atk:+m[8]}:null;
+}
+function parseEffects(str){
+  return (str||"").split(";").map(x=>x.trim()).filter(Boolean).map(b=>{
+    const m=b.match(/^(\d+)\(p1=(-?\d+),p2=(-?\d+),dur=(-?\d+)\)$/);
+    return m?{op:+m[1],p1:+m[2],p2:+m[3],dur:+m[4]}:{raw:b};
+  });
+}
+function csvLine(r,kind){
+  if(kind==="creatures")return [r.file,r.name,r.xp,r.gold,r.hp,r.ac,r.acNat,r.thac0,r.atk,r.saves.death,r.saves.wand,r.saves.poly,r.saves.breath,r.saves.spell,r.res.fire,r.res.cold,r.res.elec,r.res.acid,r.res.magic,r.res.slash,r.res.crush,r.res.pierce,r.res.missile,r.lvl,0,0,r.stats.str,r.stats.dex,r.stats.con,r.stats.int,r.stats.wis,r.stats.cha,10,r.ea,r.general,r.race,r.cls,r.specific,r.gender,r.align,r.kit,r.deathvar,r.dialog,r.script].join(",");
+  if(kind==="items")return [r.file,r.name,r.type,0,r.price,r.stack,r.weight,r.enchant,r.dmg].join(",");
+  if(kind==="spells")return [r.file,r.name,r.type,r.school,r.level,r.cast,r.range,r.effects].join(",");
+  return [r.resref,r.frames,r.cycles].join(",");
+}
+
+/* ---------- rail + filters ---------- */
+function renderKinds(){
+  const order=["creatures","items","spells"];
+  $("#kinds").innerHTML=order.map(k=>`<button class="kind ${state.kind===k?"on":""}" data-kind="${k}">${KIND_META[k].icon}<span>${k[0].toUpperCase()+k.slice(1)}</span><span class="count">${DATA[k].length}</span></button>`).join("");
+  $("#animKind").classList.toggle("on",state.kind==="animations");
+  $$("#kinds .kind, #animKind").forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
+  $("#kindbar").innerHTML=["creatures","items","spells","animations"].map(k=>`<button data-kind="${k}" class="${state.kind===k?"on":""}">${KIND_META[k].icon}<span>${k[0].toUpperCase()+k.slice(1)}</span><span class="kc">${DATA[k].length}</span></button>`).join("");
+  $$("#kindbar button").forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
+}
+const isNarrow=()=>window.matchMedia("(max-width:1179px)").matches;
+function openSheet(el){el.classList.add("open");$("#scrim").classList.add("on")}
+function closeSheets(){$("#rail").classList.remove("open");$("#inspector").classList.remove("open");$("#scrim").classList.remove("on")}
+function renderFacets(){
+  const kind=state.kind, defs=facetDefs(kind), box=$("#facets");
+  const base=DATA[kind].filter(r=>matchesQuery(r,kind,state.q));
+  box.innerHTML=defs.map(d=>{
+    const pool=base.filter(r=>matchesFacets(r,kind,d.key));
+    const counts={};
+    pool.forEach(r=>{const v=d.get(r);counts[v]=(counts[v]||0)+1;});
+    const vals=Object.entries(counts).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,6);
+    const sel=state.filters[kind][d.key]||new Set();
+    return `<div class="facet"><div class="facet-head"><span>${d.label}</span></div>${vals.map(([v,n])=>
+      `<button class="frow ${sel.has(v)?"on":""}" data-facet="${d.key}" data-val="${esc(v)}"><span class="cb"></span><span>${esc(v)}</span><span class="fc">${n}</span></button>`).join("")}</div>`;
+  }).join("");
+  $$(".frow",box).forEach(b=>b.onclick=()=>{
+    const k=state.kind,g=b.dataset.facet,v=b.dataset.val;
+    state.filters[k][g]??=new Set();
+    const s=state.filters[k][g];
+    s.has(v)?s.delete(v):s.add(v);
+    if(!s.size)delete state.filters[k][g];
+    renderAll();
+  });
+}
+function clearFacets(){
+  state.filters[state.kind]={}; renderAll();
+}
+function renderChips(){
+  const kind=state.kind, defs=facetDefs(kind), box=$("#chips");
+  const out=[];
+  Object.entries(state.filters[kind]||{}).forEach(([g,set])=>{
+    const def=defs.find(d=>d.key===g);
+    set.forEach(v=>out.push(`<span class="chip">${esc(def?def.label:g)}: ${esc(v)}<button data-rm="${g}" data-val="${esc(v)}" aria-label="Remove">×</button></span>`));
+  });
+  box.innerHTML=out.join("");
+  $("#clearFacets").hidden=!out.length;
+  $$("button[data-rm]",box).forEach(b=>b.onclick=()=>{
+    const s=state.filters[kind][b.dataset.rm]; if(!s)return; s.delete(b.dataset.val); if(!s.size)delete state.filters[kind][b.dataset.rm]; renderAll();
+  });
+}
+/* ---------- table ---------- */
+function renderTable(){
+  const kind=state.kind, rows=sorted(kind,filtered(kind)), C=COLS[kind];
+  document.body.dataset.kind=kind;
+  const narrowDesk=window.innerWidth>=1180&&window.innerWidth<1440, grid=narrowDesk&&C.gridNarrow?C.gridNarrow:C.grid;
+  $("#thead").style.setProperty("--cols",grid);
+  $("#thead").innerHTML=C.cols.map(c=>`<div class="th col-${c.k} ${c.num?"num":""} ${state.sort[kind].k===c.k?"sorted":""}" data-sort="${c.k}" role="columnheader">${c.l}${state.sort[kind].k===c.k?`<span class="tri">${state.sort[kind].d>0?"▲":"▼"}</span>`:""}</div>`).join("");
+  $$("#thead .th").forEach(h=>h.onclick=()=>{
+    const k=h.dataset.sort,s=state.sort[kind];
+    if(s.k===k)s.d*=-1; else state.sort[kind]={k,d:1};
+    renderTable();
+  });
+  const body=$("#tbody"); body.style.setProperty("--cols",grid);
+  body.innerHTML=rows.map(r=>rowHTML(r,kind)).join("");
+  body.classList.toggle("density-compact",state.density==="compact");
+  $$(".row",body).forEach(el=>{
+    el.onclick=()=>select(kind,el.dataset.id);
+  });
+  $("#empty").hidden=rows.length>0;
+  $("#count").innerHTML=`<b>${rows.length}</b> of ${DATA[kind].length} ${KIND_META[kind].plural}`;
+  if(kind==="animations"){const sel=$(".row.sel");if(sel)requestAnimationFrame(()=>{sel.scrollIntoView({block:"nearest"});const b=$(".tbody"),rh=sel.getBoundingClientRect().height||36;b.scrollTop=Math.floor(b.scrollTop/rh)*rh})}
+  $("#statusL").textContent=`${rows.length} rows · — ms · FTS5 planned · ${kind==="animations"?"manifest sample · placeholder art":"design fixture"}`;
+  $("#q").placeholder=KIND_META[kind].placeholder;
+  $("#emptyTitle").textContent=`No ${KIND_META[kind].plural} match`;
+  $("#emptyText").textContent=state.q?`Nothing matches “${state.q}” with the current filters. Try a resref or clear a facet.`:"No records match the current filters.";
+  if(rows.length&&!rows.some(r=>(r.file||r.resref)===state.selected[kind]))state.selected[kind]=rows[0].file||rows[0].resref;
+}
+function rowHTML(r,kind){
+  const id=r.file||r.resref, sel=state.selected[kind]===id, q=state.q;
+  if(kind==="creatures"){
+    return `<div class="row ${sel?"sel":""}" data-id="${esc(id)}" role="row" tabindex="-1">
+      ${nameCell(r,q)}<div class="cell col-cls">${esc(label(CLASS,r.cls))}</div><div class="cell col-race">${esc(label(RACE,r.race))}</div>
+      <div class="cell num col-lvl">${r.lvl}</div><div class="cell num">${r.hp}</div><div class="cell num">${r.ac}</div><div class="cell num">${r.thac0}</div><div class="cell num col-atk">${r.atk===255?"—":r.atk}</div><div class="cell num col-xp">${fmt(r.xp)}</div></div>`;
+  }
+  if(kind==="items"){
+    return `<div class="row ${sel?"sel":""}" data-id="${esc(id)}" role="row" tabindex="-1">
+      ${nameCell(r,q)}<div class="cell">${esc(label(ITEMTYPE,r.type))}</div><div class="cell num">${r.enchant?"+"+r.enchant:"0"}</div>
+      <div class="cell">${esc(damageDice(r.dmg)||"—")}</div><div class="cell num">${r.weight}</div><div class="cell num">${fmt(r.price)}</div></div>`;
+  }
+  if(kind==="spells"){
+    return `<div class="row ${sel?"sel":""}" data-id="${esc(id)}" role="row" tabindex="-1">
+      ${nameCell(r,q)}<div class="cell">${esc(label(SPELLTYPE,r.type))}</div><div class="cell">${esc(label(SCHOOL,r.school))}</div>
+      <div class="cell num">${r.level}</div><div class="cell num">${r.cast}</div><div class="cell num">${r.range}</div><div class="cell num">${parseEffects(r.effects).length}</div></div>`;
+  }
+  return `<div class="row ${sel?"sel":""}" data-id="${esc(id)}" role="row" tabindex="-1">
+    <div class="namecell"><span class="nm">${hl(r.resref,q)}</span><span class="rf">manifest entry</span></div>
+    <div class="cell num">${r.frames}</div><div class="cell num">${r.cycles}</div><div class="cell">1–${r.frames}</div><div class="cell mut">manifest</div></div>`;
+}
+function nameCell(r,q){
+  const nm=r.name, id=r.file;
+  return `<div class="namecell"><span class="nm ${nm?"":"unnamed"}">${nm?hl(nm,q):"Unnamed"}</span><span class="rf">${hl(id,q)}</span></div>`;
+}
+function select(kind,id){state.selected[kind]=id;renderTable();renderInspector();if(kind==="animations"){state.frame=0;state.cycle=0;renderBench();}else if(isNarrow())openSheet($("#inspector"));}
+function setKind(kind){
+  state.kind=kind;state.tab="summary";closeSheets();
+  $("#main").classList.toggle("bench-mode",kind==="animations");
+  $("#q").value=state.q;
+  renderAll();
+  if(kind==="animations"){state.frame=0;state.cycle=0;renderBench();}
+}
+/* ---------- plates ---------- */
+function rose(r){
+  const cx=180,cy=70,R=47,vals=[r.stats.str,r.stats.dex,r.stats.con,r.stats.int,r.stats.wis,r.stats.cha],labels=["STR","DEX","CON","INT","WIS","CHA"];
+  const ang=i=>(-90+i*60)*Math.PI/180, pt=(i,rad)=>[cx+Math.cos(ang(i))*rad,cy+Math.sin(ang(i))*rad];
+  let rings="";[8,16,24].forEach(v=>{const f=(v-3)/22;rings+=`<polygon points="${[0,1,2,3,4,5].map(i=>pt(i,R*f).join(",")).join(" ")}" fill="none" stroke="#352D22" stroke-width="1"/>`});
+  let axes="";[0,1,2,3,4,5].forEach(i=>{const [x,y]=pt(i,R);axes+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#352D22" stroke-width="1"/>`});
+  const pts=vals.map((v,i)=>{const rad=Math.max(7,R*Math.min(1,(v-3)/22));return pt(i,rad).join(",")}).join(" ");
+  let labs="";labels.forEach((l,i)=>{const [x,y]=pt(i,R+12);labs+=`<text x="${x}" y="${y+2}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8" fill="#9E927C" letter-spacing=".03em">${l}</text>`});
+  const col=(rows,x,anchor)=>rows.map(([l,v],i)=>`<text x="${x}" y="${33+i*32}" text-anchor="${anchor}" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#9E927C" letter-spacing=".06em">${l}</text><text x="${x}" y="${50+i*32}" text-anchor="${anchor}" font-family="Marcellus,Georgia,serif" font-size="20" fill="#E9E0CB">${v}</text>`).join("");
+  return `<svg viewBox="0 0 360 150" role="img" aria-label="Attribute rose with ability scores">
+    <line x1="62" y1="20" x2="62" y2="124" stroke="#2A2319"/><line x1="298" y1="20" x2="298" y2="124" stroke="#2A2319"/>
+    ${col([["STR",r.stats.str],["DEX",r.stats.dex],["CON",r.stats.con]],14,"start")}
+    ${col([["INT",r.stats.int],["WIS",r.stats.wis],["CHA",r.stats.cha]],346,"end")}
+    <g>${rings}${axes}<polygon points="${pts}" fill="rgba(95,154,139,.16)" stroke="#C6A24C" stroke-width="1.3"/></g>${labs}
+    <text x="180" y="144" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="6" fill="#9E927C" letter-spacing=".06em">ATTRIBUTE ROSE · 3–25 SCALE</text>
+  </svg>`;
+}
+function spellSigil(s){
+  const cx=180,cy=70,level=s.level||0,school=s.school||0;
+  let ticks="";
+  for(let i=0;i<9;i++){const a=(-90+i*40)*Math.PI/180,on=i<level,r1=on?30:27,r2=34;
+    ticks+=`<line x1="${cx+Math.cos(a)*r1}" y1="${cy+Math.sin(a)*r1}" x2="${cx+Math.cos(a)*r2}" y2="${cy+Math.sin(a)*r2}" stroke="${on?"#C6A24C":"#4A3F2E"}" stroke-width="${on?1.6:1}"/>`;}
+  const sa=(-90+(school-1)*36)*Math.PI/180,ea=sa+(30*Math.PI/180),R=45;
+  const arc=`M ${cx+Math.cos(sa)*R} ${cy+Math.sin(sa)*R} A ${R} ${R} 0 0 1 ${cx+Math.cos(ea)*R} ${cy+Math.sin(ea)*R}`;
+  const col=(rows,x,anchor)=>rows.map(([l,v],i)=>`<text x="${x}" y="${33+i*32}" text-anchor="${anchor}" font-family="IBM Plex Mono,monospace" font-size="7" fill="#9E927C" letter-spacing=".06em">${l}</text><text x="${x}" y="${48+i*32}" text-anchor="${anchor}" font-family="IBM Plex Mono,monospace" font-size="11" fill="#D8CDB8">${esc(v)}</text>`).join("");
+  return `<svg viewBox="0 0 360 150" role="img" aria-label="Spell school sigil with casting stats">
+    <line x1="96" y1="20" x2="96" y2="124" stroke="#2A2319"/><line x1="264" y1="20" x2="264" y2="124" stroke="#2A2319"/>
+    ${col([["TYPE",label(SPELLTYPE,s.type)],["LEVEL",s.level],["CAST",s.cast]],14,"start")}
+    ${col([["RANGE",s.range],["EFFECTS",parseEffects(s.effects).length],["SCHOOL",label(SCHOOL,school)]],346,"end")}
+    <circle cx="${cx}" cy="${cy}" r="52" fill="none" stroke="#352D22"/>
+    <circle cx="${cx}" cy="${cy}" r="38" fill="none" stroke="#352D22"/>
+    <path d="${arc}" fill="none" stroke="#5F9A8B" stroke-width="3"/>
+    ${ticks}
+    <text x="${cx}" y="${cy+10}" text-anchor="middle" font-family="Marcellus,Georgia,serif" font-size="28" fill="#E9E0CB">${level}</text>
+  </svg>`;
+}
+function itemPlate(it){
+  const d=parseDamage(it.dmg), dice=damageDice(it.dmg);
+  if(dice)return `<div class="dice"><b>${esc(dice)}</b><span>${esc(DTYPE[d?.type??0])} · SPEED ${d?.spd??"—"} · THAC0 ${d?.thac0??"—"}</span></div>`;
+  if(it.enchant)return `<div class="dice"><b>+${it.enchant}</b><span>ENCHANTMENT · NO DAMAGE DATA</span></div>`;
+  return `<div class="dice"><b>—</b><span>NO COMBAT DATA</span></div>`;
+}
+function plate(kind,r){
+  if(kind==="creatures")return rose(r);
+  if(kind==="spells")return spellSigil(r);
+  return itemPlate(r);
+}
+/* ---------- inspector ---------- */
+function renderInspector(){
+  if(state.kind==="animations")return;
+  const kind=state.kind,r=byId(kind,state.selected[kind]),box=$("#inspector");
+  const dup=DATA[kind].filter(x=>x.name&&x.name===r.name).length;
+  box.innerHTML=`
+    <div class="insp-head">
+      <button class="insp-close" id="inspClose" aria-label="Close inspector">×</button>
+      <div class="kicker"><span>${KIND_META[kind].label[0].toUpperCase()+KIND_META[kind].label.slice(1)}</span><span class="packchip">BG2 full</span></div>
+      <h2>${esc(displayName(r))}</h2>
+      <div class="resref"><code>${esc(r.file)}</code><button class="mini" data-copy="${esc(r.file)}">copy</button>${r.name&&dup>1?`<span class="dup">${dup} with this name</span>`:""}</div>
+    </div>
+    <div class="plate"><span class="cap">PLATE 01</span><span class="state">${kind==="creatures"?"DERIVED":kind==="spells"?"DERIVED":damageDice(r.dmg)?"PARSED":"DERIVED"}</span><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span>${plate(kind,r)}</div>
+    <div class="tabs">
+      <button class="tab ${state.tab==="summary"?"on":""}" data-tab="summary">Summary</button>
+      <button class="tab ${state.tab==="refs"?"on":""}" data-tab="refs">References</button>
+      <button class="tab ${state.tab==="raw"?"on":""}" data-tab="raw">Raw</button>
+    </div>
+    <div class="tabbody">${state.tab==="summary"?summary(kind,r):state.tab==="refs"?refs(kind,r):raw(kind,r)}</div>`;
+  $$(".tab",box).forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;renderInspector();});
+  $$("[data-copy]",box).forEach(b=>b.onclick=()=>copy(b.dataset.copy));
+  $$("[data-bench]",box).forEach(b=>b.onclick=()=>setKind("animations"));
+  $("#inspClose")?.addEventListener("click",closeSheets);
+}
+function sec(title,body){return `<div class="sect"><h4>${title}</h4>${body}</div>`}
+function kv(rows){return `<div class="kv">${rows.map(([k,v])=>`<div class="r"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("")}</div>`}
+function kv1(rows){return `<div class="kv1">${rows.map(([k,v])=>`<div class="r"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("")}</div>`}
+function kv3(rows){return `<div class="kv3">${rows.map(([k,v])=>`<div class="r"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("")}</div>`}
+function namedLink(label,value){return `<div class="ref"><span class="st hollow"></span><span class="rk">${label}</span><span class="rv">${value?esc(value):"—"}</span><span class="absentTag">${value?"not in pack":""}</span></div>`}
+function summary(kind,r){
+  if(kind==="creatures"){
+    const res=[["fire","Fire"],["cold","Cold"],["elec","Electric"],["acid","Acid"],["magic","Magic"],["slash","Slashing"],["crush","Crushing"],["pierce","Piercing"],["missile","Missile"]];
+    return sec("Combat",kv([["HP",r.hp],["AC",`${r.ac}${r.ac!==r.acNat?` <span style="color:var(--muted)">(nat ${r.acNat})</span>`:""}`],["THAC0",r.thac0],["Attacks",r.atk===255?"—":r.atk],["XP",fmt(r.xp)],["Gold",fmt(r.gold)]]))
+      +sec("Attributes",kv3([["STR",r.stats.str],["DEX",r.stats.dex],["CON",r.stats.con],["INT",r.stats.int],["WIS",r.stats.wis],["CHA",r.stats.cha]]))
+      +sec("Saves",`<div class="kv3" style="grid-template-columns:repeat(5,1fr)">${[["Death",r.saves.death],["Wand",r.saves.wand],["Poly",r.saves.poly],["Breath",r.saves.breath],["Spell",r.saves.spell]].map(([k,v])=>`<div class="r" style="display:block"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`)
+      +sec("Resistances",res.map(([k,l])=>{
+        const v=r.res[k],w=Math.abs(v)/2,pos=v>=0;
+        return `<div class="res"><span class="rl">${l}</span><span class="bar"><i class="${pos?"":"neg"}" style="${pos?`left:50%;width:${w}%`:`left:${50-w}%;width:${w}%`}"></i></span><span class="rv">${v>0?"+":""}${v}</span></div>`;
+      }).join(""))
+      +sec("Identity",`<div class="chips2"><span class="tag2">Alignment <b>${esc(label(ALIGN,r.align))}</b></span><span class="tag2">Race <b>${esc(label(RACE,r.race))}</b></span><span class="tag2">Class <b>${esc(label(CLASS,r.cls))}</b></span><span class="tag2">EA <b>${esc(r.ea)}</b></span><span class="tag2">General <b>${esc(r.general)}</b></span><span class="tag2">Specific <b>${esc(r.specific)}</b></span><span class="tag2">Gender <b>${esc(r.gender)}</b></span><span class="tag2">Kit <b>${esc(r.kit)}</b> bitfield</span></div>`)
+      +sec("Named links",`${namedLink("Dialog",r.dialog)}${namedLink("Script",r.script)}<div class="ref"><span class="st hollow"></span><span class="rk">Deathvar</span><span class="rv">${r.deathvar?esc(r.deathvar):"—"}</span><span class="arr"></span></div><div class="note">Hollow dots mean “named, not in this pack”. Dialog and script resources are not part of these CSVs; the inspector does not pretend to open them. Animation mapping is absent from <code>creatures.csv</code>.</div><button class="btn" data-bench style="margin-top:9px">Open animation bench</button>`);
+  }
+  if(kind==="items"){
+    const d=parseDamage(r.dmg), dice=damageDice(r.dmg);
+    return sec("Combat",d?kv([["Damage",dice],["Type",DTYPE[d.type]],["THAC0",`+${d.thac0}`],["Speed",d.spd],["Range",d.rng],["Attacks",d.atk]]):`<p class="note" style="margin-top:0">No combat data in this row. 737 of 1,990 items have an empty damage string; that is not the same as zero damage.</p>`)
+      +sec("Value",kv([["Price",fmt(r.price)+" gp"],["Weight",r.weight],["Stack",r.stack],["Enchantment",r.enchant?`+${r.enchant}`:"0"]]))
+      +sec("Requirements",kv1([["Minimum level",`<span style="color:var(--muted)">not extracted</span>`],["Minimum STR",`<span style="color:var(--muted)">not extracted</span>`]]))
+      +sec("Identity",`<div class="chips2"><span class="tag2">Type <b>${esc(label(ITEMTYPE,r.type))}</b></span><span class="tag2">Code <b>${r.type}</b></span>${r.enchant?`<span class="tag2">Enchantment <b>+${r.enchant}</b></span>`:""}</div>`)
+      +sec("Icon","<p class=\"note\" style=\"margin-top:0\">Icon appears here at 4× when <code>icons/manifest.csv</code> maps this resref. 1,112 of 1,990 items have an inventory icon; the rest get the generated plate, never a broken image.</p>");
+  }
+  const fx=parseEffects(r.effects);
+  return sec("Casting",kv([["Type",label(SPELLTYPE,r.type)],["School",label(SCHOOL,r.school)],["Level",r.level],["Cast time",r.cast],["Range",r.range],["Effects",fx.length]]))
+    +sec("Effects",fx.length?fx.map(e=>e.raw?`<div class="effect"><span class="op">?</span><div><div class="en">Unparsed effect</div><div class="ep">${esc(e.raw)}</div></div></div>`:`<div class="effect"><span class="op">${e.op}</span><div><div class="en">${esc(OPCODES[e.op]||"Opcode "+e.op)}</div><div class="ep">p1 ${e.p1} · p2 ${e.p2} · dur ${e.dur}</div></div></div>`).join(""):`<p class="note" style="margin-top:0">No effects extracted for this spell (16 of 981 rows).</p>`)
+    +`<div class="note">Opcode labels come from the BG2:ToB table. Unmapped opcodes stay visible with an <b>unmapped</b> tag rather than disappearing.</div>`
+    +sec("Identity",`<div class="chips2"><span class="tag2">Type <b>${esc(label(SPELLTYPE,r.type))}</b></span><span class="tag2">School <b>${esc(label(SCHOOL,r.school))}</b></span><span class="tag2">Level <b>${r.level}</b></span></div>`);
+}
+function refs(kind,r){
+  if(kind==="creatures"){
+    return `${namedLink("Dialog",r.dialog)}${namedLink("Script",r.script)}
+      <div class="ref"><span class="st hollow"></span><span class="rk">Deathvar</span><span class="rv">${r.deathvar?esc(r.deathvar):"—"}</span><span class="arr"></span></div>
+      <div class="ref"><span class="st"></span><span class="rk">Kit bitfield</span><span class="rv">${esc(r.kit)}</span><span class="arr"></span></div>
+      <h4 style="font-size:10px;color:var(--muted);margin:16px 0 4px">Derived counts</h4>
+      ${derived(kind,r)}
+      <div class="note">Derived counts are SQL filters, not graph edges. The relationship index from ARCHITECTURE.md will add incoming “used by” links here; the layout reserves the space and does not fake them.</div>`;
+  }
+  const note=kind==="items"?"The item CSV has no explicit references. There is no creature→item or item→spell edge to show yet.":"The spell CSV has no secondary-spell or resource edges; effect opcodes are the only extracted links.";
+  return `<p class="note" style="margin-top:0">${note}</p><h4 style="font-size:10px;color:var(--muted);margin:16px 0 4px">Derived counts</h4>${derived(kind,r)}`;
+}
+function derived(kind,r){
+  let groups=[];
+  if(kind==="creatures")groups=[["Class",label(CLASS,r.cls),x=>x.cls===r.cls],["Race",label(RACE,r.race),x=>x.race===r.race],["Script",r.script||"—",x=>x.script===r.script]];
+  if(kind==="items")groups=[["Type",label(ITEMTYPE,r.type),x=>x.type===r.type],["Enchantment",r.enchant?`+${r.enchant}`:"0",x=>x.enchant===r.enchant]];
+  if(kind==="spells")groups=[["School",label(SCHOOL,r.school),x=>x.school===r.school],["Level",String(r.level),x=>x.level===r.level]];
+  return groups.map(([label,v,fn])=>{
+    const n=(fn===undefined?0:DATA[kind].filter(fn).length);
+    return `<div class="ref"><span class="st ok"></span><span class="rk">${label}</span><span class="rv">${esc(v)}</span><span class="arr">${n}</span></div>`;
+  }).join("");
+}
+function raw(kind,r){
+  return `<pre class="raw">${esc(csvLine(r,kind))}</pre><div class="note">Fixture row shaped like the CSV — not copied from the extraction. Signed bytes are shown raw; the UI normalizes them for display. <code>min_level</code> = 0 on every item means “not extracted”, not zero.</div>`;
+}
+function copy(t){
+  let p;
+  try{p=navigator.clipboard?.writeText(t);}catch(e){p=null;}
+  if(!p){toast("Copy unavailable — select the resref");return;}
+  p.then(()=>toast("Copied "+t)).catch(()=>toast("Copy failed — select the resref"));
+}
+let toastT;
+function toast(m){const el=$("#toast");el.textContent=m;el.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("on"),1300)}
+/* ---------- bench ---------- */
+const canvas=$("#bam"),ctx=canvas.getContext("2d");
+function drawWing(x,y,angle){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.beginPath();ctx.moveTo(0,0);
+  ctx.bezierCurveTo(-11,-18,-5,-44,10,-58);ctx.bezierCurveTo(23,-47,25,-24,11,2);ctx.closePath();ctx.fill();ctx.restore();
+}
+function drawRaven(frame,total,color,alpha){
+  const phase=(frame/total)*Math.PI*2, flap=Math.sin(phase*2), bob=Math.cos(phase*2)*1.4;
+  ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.strokeStyle=color;ctx.translate(0,bob);
+  drawWing(80,84,-0.28-flap*0.5);
+  ctx.beginPath();ctx.moveTo(72,92);ctx.lineTo(38,112);ctx.lineTo(50,108);ctx.lineTo(42,122);ctx.lineTo(64,104);ctx.lineTo(80,99);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(112,73);ctx.lineTo(101,66);ctx.bezierCurveTo(96,58,84,58,80,68);ctx.bezierCurveTo(74,78,68,86,62,92);ctx.bezierCurveTo(72,100,84,102,92,94);ctx.bezierCurveTo(98,88,100,80,101,77);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.arc(99,68,10,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.moveTo(107,66);ctx.lineTo(122,70);ctx.lineTo(107,73);ctx.closePath();ctx.fill();
+  drawWing(82,80,0.16+flap*0.5);
+  if(alpha>0.5){ctx.fillStyle="#C6A24C";ctx.beginPath();ctx.arc(102,66,1.6,0,Math.PI*2);ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(78,96);ctx.lineTo(74,112);ctx.moveTo(86,96);ctx.lineTo(88,112);ctx.stroke();}
+  ctx.restore();
+}
+function draw(){
+  if(state.kind!=="animations")return;
+  const a=byId("animations",state.selected.animations),total=a.frames;
+  ctx.clearRect(0,0,160,160);
+  if(state.onion){const prev=(state.frame-1+total)%total;drawRaven(prev,total,"#5F9A8B",.18);}
+  drawRaven(state.frame,total,"#E9E0CB",1);
+  if(state.bounds){ctx.strokeStyle="#CC6644";ctx.lineWidth=1;ctx.strokeRect(28,20,104,104);}
+  $("#frameCap").textContent=`FRAME ${String(state.frame+1).padStart(2,"0")} / ${total} · ${state.zoom}×`;
+  $("#zoomCap").textContent=`${state.zoom}× · PLACEHOLDER`;
+  $$(".tickbtn").forEach((b,i)=>b.classList.toggle("on",i===state.frame));
+}
+function renderBench(){
+  const a=byId("animations",state.selected.animations);
+  $("#benchTitle").textContent=a.resref;
+  $("#benchMeta").textContent=`${a.frames} frames · ${a.cycles} cycles · manifest counts · placeholder frames`;
+  const sel=$("#cycle");
+  sel.innerHTML=Array.from({length:a.cycles},(_,i)=>`<option value="${i}" ${state.cycle===i?"selected":""}>Cycle ${i+1}</option>`).join("");
+  sel.title="Cycle boundaries are not in the manifest; choosing a cycle restarts the preview at frame 1.";
+  sel.onchange=()=>{state.cycle=+sel.value;state.frame=0;draw();};
+  $("#strip").innerHTML=Array.from({length:a.frames},(_,i)=>`<button class="tickbtn" data-frame="${i}" aria-label="Frame ${i+1}"></button>`).join("");
+  $$(".tickbtn").forEach(b=>b.onclick=()=>{state.frame=+b.dataset.frame;draw();});
+  canvas.style.width=160*state.zoom+"px";canvas.style.height=160*state.zoom+"px";
+  state.frame=Math.min(state.frame,a.frames-1);
+  setPlaying(state.playing);
+  draw();
+}
+function setPlaying(v){
+  state.playing=v;state.last=0;
+  if(v){const a=byId("animations",state.selected.animations);if(!state.loop&&state.frame>=a.frames-1)state.frame=0;}
+  $("#play").innerHTML=v?'<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h4v16H7zM14 4h4v16h-4z"/></svg>':'<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>';
+  $("#play").setAttribute("aria-label",v?"Pause":"Play");
+}
+function loop(ts){
+  if(state.kind==="animations"&&state.playing){
+    if(!state.last)state.last=ts;
+    const dt=ts-state.last;state.last=ts;state.acc+=dt;
+    const step=1000/state.fps;
+    while(state.acc>=step){
+      state.acc-=step;
+      const a=byId("animations",state.selected.animations);
+      if(state.frame<a.frames-1)state.frame++;
+      else if(state.loop)state.frame=0;
+      else {setPlaying(false);state.acc=0;break;}
+    }
+    draw();
+  }else state.last=ts;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+/* ---------- global events ---------- */
+function renderAll(){renderKinds();renderFacets();renderChips();renderTable();renderInspector();if(state.kind==="animations")renderBench();}
+function syncSearchUI(){const v=$("#q").value;$("#qclear").hidden=!v;$("#slashKey").style.display=v?"none":"";}
+$("#q").addEventListener("input",e=>{state.q=e.target.value;syncSearchUI();renderAll();});
+$("#qclear").onclick=()=>{state.q="";$("#q").value="";syncSearchUI();renderAll();$("#q").focus();};
+$("#paletteKey").onclick=()=>openPalette();
+$("#clearFacets").onclick=()=>{clearFacets()};
+$("#filtersBtn").onclick=()=>openSheet($("#rail"));
+$("#scrim").onclick=closeSheets;
+$("#railClose").onclick=closeSheets;
+let resizeTimer;
+window.addEventListener("resize",()=>{if(!isNarrow())closeSheets();clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>renderTable(),120)});
+$("#emptyClear").onclick=()=>{state.q="";$("#q").value="";state.filters[state.kind]={};syncSearchUI();renderAll()};
+$("#densityBtn").onclick=()=>{state.density=state.density==="compact"?"comfortable":"compact";$("#densityBtn").textContent=state.density==="compact"?"Compact":"Comfortable";renderTable()};
+$("#play").onclick=()=>setPlaying(!state.playing);
+$("#prev").onclick=()=>{const a=byId("animations",state.selected.animations);state.frame=(state.frame-1+a.frames)%a.frames;draw()};
+$("#next").onclick=()=>{const a=byId("animations",state.selected.animations);state.frame=(state.frame+1)%a.frames;draw()};
+$$("#fps button").forEach(b=>b.onclick=()=>{state.fps=+b.dataset.fps;$$("#fps button").forEach(x=>x.classList.toggle("on",x===b))});
+$$("#zoom button").forEach(b=>b.onclick=()=>{state.zoom=+b.dataset.z;$$("#zoom button").forEach(x=>x.classList.toggle("on",x===b));renderBench()});
+$$("[data-t]").forEach(b=>b.onclick=()=>{const k=b.dataset.t;state[k]=!state[k];b.classList.toggle("on",state[k]);draw()});
+$$("#notesBtn,#notesBtn2,#notesBtn3").forEach(b=>b.onclick=e=>{e.stopPropagation();$("#notes").classList.toggle("open")});
+document.addEventListener("click",e=>{if(!e.target.closest("#notes")&&!e.target.closest("#notesBtn,#notesBtn2,#notesBtn3,#packBtn"))$("#notes").classList.remove("open")});
+$("#packBtn").onclick=()=>{$("#notes").classList.add("open")};
+/* palette */
+function openPalette(){ $("#palette").classList.add("open"); $("#pq").value=""; renderPalette(""); setTimeout(()=>$("#pq").focus(),20); }
+function closePalette(){ $("#palette").classList.remove("open"); }
+function renderPalette(q){
+  const kinds=["creatures","items","spells","animations"],box=$("#pres");let out="";
+  kinds.forEach(k=>{
+    const rows=DATA[k].filter(r=>matchesQuery(r,k,q)).slice(0,5);
+    if(!rows.length)return;
+    out+=`<div class="pgroup">${KIND_META[k].plural}</div>`;
+    rows.forEach(r=>{const id=r.file||r.resref;out+=`<div class="pitem" data-kind="${k}" data-id="${esc(id)}"><span>${KIND_META[k].icon}</span><span class="pn">${esc(displayName(r))} <span class="pr">${esc(id)}</span></span><span class="pk">${esc(k==="animations"?r.cycles+" cycles":k==="spells"?label(SCHOOL,r.school):k==="items"?label(ITEMTYPE,r.type):label(CLASS,r.cls))}</span></div>`});
+  });
+  box.innerHTML=out||`<div class="pgroup">No matches</div>`;
+  state.palIndex=0;
+  $$(".pitem",box).forEach((el,i)=>{
+    el.classList.toggle("on",i===0);
+    el.onclick=()=>{setKind(el.dataset.kind);select(el.dataset.kind,el.dataset.id);closePalette()};
+  });
+}
+$("#pq").addEventListener("input",e=>renderPalette(e.target.value));
+$("#pq").addEventListener("keydown",e=>{
+  const items=$$("#pres .pitem");
+  if(!items.length)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();
+    state.palIndex=e.key==="ArrowDown"?Math.min(items.length-1,state.palIndex+1):Math.max(0,state.palIndex-1);
+    items.forEach((el,i)=>el.classList.toggle("on",i===state.palIndex));
+    items[state.palIndex].scrollIntoView({block:"nearest"});
+  }
+  if(e.key==="Enter"){e.preventDefault();items[state.palIndex]?.click();}
+});
+$("#palette").addEventListener("click",e=>{if(e.target.id==="palette")closePalette()});
+document.addEventListener("keydown",e=>{
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#palette").classList.contains("open")?closePalette():openPalette();return;}
+  if(e.key==="/"&&!typing){e.preventDefault();$("#q").focus();return;}
+  if(e.key==="Escape"){if($("#palette").classList.contains("open")){closePalette();return}closeSheets();$("#notes").classList.remove("open");if(document.activeElement===$("#q")){if($("#q").value){$("#q").value="";state.q="";syncSearchUI();renderAll();}$("#q").blur();}}
+  if(typing)return;
+  if($("#palette").classList.contains("open"))return;
+  const rows=sorted(state.kind,filtered(state.kind));
+  const idx=rows.findIndex(r=>(r.file||r.resref)===state.selected[state.kind]);
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();
+    if(!rows.length)return;
+    const ni=e.key==="ArrowDown"?Math.min(rows.length-1,idx+1):Math.max(0,idx-1);
+    select(state.kind,rows[ni].file||rows[ni].resref);
+    $("#tbody").focus();
+  }
+  if(e.key===" "&&state.kind==="animations"){e.preventDefault();$("#play").click();}
+});
+/* boot */
+$("#notes").addEventListener("click",e=>e.stopPropagation());
+renderAll();
+</script>
+</body>
+</html>

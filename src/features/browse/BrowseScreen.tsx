@@ -1,0 +1,410 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { FolderOpen } from 'lucide-react';
+import type { RecordResponse } from '@/catalog/client';
+import {
+  DEFAULT_SORT,
+  EMPTY_FILTERS,
+  type FacetBucket,
+  type Filters,
+  type Kind,
+  type QueryResponse,
+  type Sort,
+} from '@/catalog/protocol';
+import { MODE_NOTE, type Mode } from '@/modes';
+import { cn } from '@/lib/utils';
+import { COLUMNS } from './columns';
+import { DataNotes } from './DataNotes';
+import { EmptyPack } from './EmptyPack';
+import { FilterPanel } from './FilterPanel';
+import { Inspector } from './Inspector';
+import { LibraryRail } from './LibraryRail';
+import { ResultTable } from './ResultTable';
+import { StatusBar } from './StatusBar';
+import { TopBar } from './TopBar';
+import { KIND_PLURAL } from './format';
+import { useCatalog } from './useCatalog';
+import { readUrl, writeUrl } from './url-state';
+
+type State = {
+  mode: Mode;
+  kind: Kind;
+  text: string;
+  committed: string;
+  filters: Filters;
+  sort: Sort;
+  selected: string | null;
+};
+
+type Action =
+  | { type: 'mode'; mode: Mode }
+  | { type: 'kind'; kind: Kind }
+  | { type: 'text'; text: string }
+  | { type: 'commit'; text: string }
+  | { type: 'toggle'; key: keyof Filters; value: string | number }
+  | { type: 'named'; value: Filters['named'] }
+  | { type: 'clearFilters' }
+  | { type: 'clearOne'; key: keyof Filters; value?: string | number }
+  | { type: 'sort'; key: string }
+  | { type: 'select'; resref: string | null };
+
+function initial(): State {
+  const fromUrl = readUrl(window.location.search);
+  const kind = fromUrl.kind ?? 'creature';
+  return {
+    mode: 'Browse',
+    kind,
+    text: fromUrl.text ?? '',
+    committed: fromUrl.text ?? '',
+    filters: fromUrl.filters ?? { ...EMPTY_FILTERS },
+    sort: fromUrl.sort ?? DEFAULT_SORT[kind],
+    selected: fromUrl.selected ?? null,
+  };
+}
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'mode':
+      return { ...state, mode: action.mode };
+    case 'kind':
+      return {
+        ...state,
+        kind: action.kind,
+        filters: { ...EMPTY_FILTERS },
+        sort: DEFAULT_SORT[action.kind],
+        selected: null,
+      };
+    case 'text':
+      return { ...state, text: action.text };
+    case 'commit':
+      return { ...state, committed: action.text };
+    case 'toggle': {
+      const values = state.filters[action.key];
+      if (!Array.isArray(values)) return state;
+      const list = values as (string | number)[];
+      const next = list.includes(action.value)
+        ? list.filter((item) => item !== action.value)
+        : [...list, action.value];
+      return { ...state, filters: { ...state.filters, [action.key]: next } };
+    }
+    case 'named':
+      return { ...state, filters: { ...state.filters, named: action.value } };
+    case 'clearFilters':
+      return { ...state, filters: { ...EMPTY_FILTERS } };
+    case 'clearOne': {
+      if (action.key === 'named') {
+        return { ...state, filters: { ...state.filters, named: 'any' } };
+      }
+      const values = state.filters[action.key];
+      if (!Array.isArray(values)) return state;
+      const next = (values as (string | number)[]).filter((item) => item !== action.value);
+      return { ...state, filters: { ...state.filters, [action.key]: next } };
+    }
+    case 'sort': {
+      if (state.sort.key === action.key) {
+        return { ...state, sort: { key: action.key, dir: state.sort.dir === 'asc' ? 'desc' : 'asc' } };
+      }
+      return { ...state, sort: { key: action.key, dir: 'asc' } };
+    }
+    case 'select':
+      return { ...state, selected: action.resref };
+    default:
+      return state;
+  }
+}
+
+export function BrowseScreen() {
+  const [state, dispatch] = useReducer(reducer, undefined, initial);
+  const catalog = useCatalog();
+  const [result, setResult] = useState<QueryResponse | null>(null);
+  const [inFlight, setInFlight] = useState(false);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [record, setRecord] = useState<RecordResponse | null>(null);
+  const [recordLoading, setRecordLoading] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // `useCatalog` returns a fresh handle object each render, so effects must depend
+  // on its stable members rather than the handle itself or they re-run forever.
+  const { summary, query, loadRecord } = catalog;
+
+  useEffect(() => {
+    const input = fileInput.current;
+    if (input) {
+      input.setAttribute('webkitdirectory', '');
+      input.setAttribute('directory', '');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (state.text === state.committed) return;
+    const timer = window.setTimeout(() => dispatch({ type: 'commit', text: state.text }), 70);
+    return () => window.clearTimeout(timer);
+  }, [state.text, state.committed]);
+
+  useEffect(() => {
+    if (!summary) return;
+    let cancelled = false;
+    setInFlight(true);
+    setQueryError(null);
+    query({
+        kind: state.kind,
+        text: state.committed,
+        filters: state.filters,
+        sort: state.sort,
+        offset: 0,
+        limit: 5000,
+      })
+      .then((response) => {
+        if (cancelled || !response) return;
+        setResult(response);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setQueryError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setInFlight(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [summary, state.kind, state.committed, state.filters, state.sort, query]);
+
+  useEffect(() => {
+    if (!summary || !state.selected) {
+      setRecord(null);
+      return;
+    }
+    let cancelled = false;
+    setRecordLoading(true);
+    loadRecord(state.kind, state.selected)
+      .then((next) => {
+        if (!cancelled && next) setRecord(next);
+      })
+      .finally(() => {
+        if (!cancelled) setRecordLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [summary, state.kind, state.selected, loadRecord]);
+
+  useEffect(() => {
+    const url = writeUrl({
+      kind: state.kind,
+      text: state.committed,
+      sort: state.sort,
+      filters: state.filters,
+      selected: state.selected,
+    });
+    const next = url || window.location.pathname;
+    window.history.replaceState(null, '', next);
+  }, [state.kind, state.committed, state.sort, state.filters, state.selected]);
+
+  const columns = COLUMNS[state.kind];
+  const rows = result?.rows ?? [];
+  const facets: Record<string, FacetBucket[]> = result?.facets ?? {};
+  const total = result?.total ?? 0;
+
+  const chips = useMemo(() => buildChips(state.filters, facets), [state.filters, facets]);
+
+  const emptyHint = state.committed
+    ? `No ${KIND_PLURAL[state.kind]} match “${state.committed}”.`
+    : `No ${KIND_PLURAL[state.kind]} in this pack.`;
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden bg-ink">
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        className="hidden"
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          void catalog.loadFiles(files);
+        }}
+      />
+
+      <TopBar
+        mode={state.mode}
+        onMode={(mode) => dispatch({ type: 'mode', mode })}
+        text={state.text}
+        onText={(text) => dispatch({ type: 'text', text })}
+        onChooseFolder={() => fileInput.current?.click()}
+        onOpenNotes={() => setNotesOpen(true)}
+        summary={summary}
+        importing={catalog.importing}
+      />
+
+      {state.mode !== 'Browse' ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center p-8">
+          <div className="max-w-[420px] border border-line bg-cabinet p-6">
+            <p className="text-[10px] uppercase tracking-[0.16em] text-muted">{state.mode}</p>
+            <h2 className="mt-2 font-display text-[24px] leading-tight text-bone">
+              Not in this build
+            </h2>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">{MODE_NOTE[state.mode]}</p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)_400px]">
+          <aside className="hidden min-h-0 overflow-auto border-r border-line bg-cabinet md:block">
+            <LibraryRail
+              kind={state.kind}
+              onKind={(kind) => dispatch({ type: 'kind', kind })}
+              summary={summary}
+            />
+            <FilterPanel
+              kind={state.kind}
+              facets={facets}
+              filters={state.filters}
+              onToggle={(key, value) => dispatch({ type: 'toggle', key, value })}
+              onNamed={(value) => dispatch({ type: 'named', value })}
+              onClear={() => dispatch({ type: 'clearFilters' })}
+            />
+          </aside>
+
+          <section className="flex min-h-0 flex-col">
+            <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
+              {!summary ? (
+                <span className="text-[12px] text-muted">No pack loaded</span>
+              ) : (
+                <>
+                  <span className="text-[12px] text-bone">
+                    <span className="font-mono tabular-nums">{total.toLocaleString('en-US')}</span>{' '}
+                    {KIND_PLURAL[state.kind]}
+                  </span>
+                  {chips.map((chip) => (
+                    <button
+                      key={`${chip.key}-${String(chip.value)}`}
+                      type="button"
+                      onClick={() =>
+                        chip.key === 'named'
+                          ? dispatch({ type: 'clearOne', key: 'named' })
+                          : dispatch({ type: 'clearOne', key: chip.key, value: chip.value })
+                      }
+                      className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-line bg-raised px-2 text-[11px] text-bone hover:border-brass"
+                      title="Remove filter"
+                    >
+                      {chip.label}
+                      <span aria-hidden className="text-muted">
+                        ×
+                      </span>
+                    </button>
+                  ))}
+                  {chips.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => dispatch({ type: 'clearFilters' })}
+                      className="text-[11px] text-muted underline-offset-2 hover:text-bone hover:underline"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </>
+              )}
+              <div className="ml-auto flex items-center gap-3 text-[10px] text-muted">
+                {summary && (
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="inline-flex items-center gap-1.5 hover:text-bone"
+                  >
+                    <FolderOpen size={12} aria-hidden />
+                    Reload pack
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!summary ? (
+              <EmptyPack
+                onChooseFolder={() => fileInput.current?.click()}
+                importing={catalog.importing}
+                progress={catalog.progress}
+                error={catalog.importError}
+              />
+            ) : queryError ? (
+              <div className="flex flex-1 items-center justify-center p-8">
+                <p role="alert" className="max-w-[380px] border-l-2 border-ember pl-3 text-[12px] text-bone">
+                  {queryError}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={cn(
+                    'min-h-0 flex-1 transition-opacity',
+                    inFlight && result ? 'opacity-55' : 'opacity-100',
+                  )}
+                >
+                  <ResultTable
+                    kind={state.kind}
+                    rows={rows}
+                    total={total}
+                    columns={columns}
+                    sort={state.sort}
+                    onSort={(key) => dispatch({ type: 'sort', key })}
+                    selected={state.selected}
+                    onSelect={(resref) => dispatch({ type: 'select', resref })}
+                    loading={inFlight && !result}
+                    emptyHint={emptyHint}
+                  />
+                </div>
+              </>
+            )}
+          </section>
+
+          <div className="hidden min-h-0 xl:block">
+            <Inspector
+              kind={state.kind}
+              record={record}
+              loading={recordLoading}
+              packLabel={summary?.pack.label ?? null}
+            />
+          </div>
+        </div>
+      )}
+
+      <StatusBar
+        total={total}
+        ms={result?.ms ?? null}
+        summary={summary}
+        inFlight={inFlight}
+        onOpenNotes={() => setNotesOpen(true)}
+      />
+
+      {notesOpen && summary && (
+        <DataNotes summary={summary} onClose={() => setNotesOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+type Chip = { key: keyof Filters; value: string | number; label: string };
+
+function buildChips(filters: Filters, facets: Record<string, FacetBucket[]>): Chip[] {
+  const chips: Chip[] = [];
+  for (const [key, buckets] of Object.entries(facets)) {
+    if (key === 'named') continue;
+    const values = filters[key as keyof Filters];
+    if (!Array.isArray(values)) continue;
+    for (const value of values as (string | number)[]) {
+      const bucket = buckets.find((item) => item.value === value);
+      chips.push({
+        key: key as keyof Filters,
+        value,
+        label: bucket?.label || String(value),
+      });
+    }
+  }
+  if (filters.named !== 'any') {
+    chips.push({
+      key: 'named',
+      value: filters.named,
+      label: filters.named === 'named' ? 'Has name' : 'Missing name',
+    });
+  }
+  return chips;
+}

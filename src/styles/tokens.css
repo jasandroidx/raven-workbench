@@ -1,0 +1,38 @@
+/* The material's palette. Values come from DESIGN.md §3.1; every colour the app uses
+   is declared here once and exposed to Tailwind below. Nothing invents a colour. */
+:root {
+  --ink: #14110d;
+  --cabinet: #1c1710;
+  --raised: #241e15;
+  --bone: #e9e0cb;
+  --muted: #9e927c;
+  --brass: #c6a24c;
+  --verdigris: #5f9a8b;
+  --ember: #cc6644;
+  --ember-deep: #b5563c;
+  --line: #352d22;
+  --line-strong: #6a5a42;
+
+  --radius: 2px;
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-cabinet: var(--cabinet);
+  --color-raised: var(--raised);
+  --color-bone: var(--bone);
+  --color-muted: var(--muted);
+  --color-brass: var(--brass);
+  --color-verdigris: var(--verdigris);
+  --color-ember: var(--ember);
+  --color-ember-deep: var(--ember-deep);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --font-display: 'Marcellus', 'Times New Roman', serif;
+  --font-ui: 'Archivo', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+}

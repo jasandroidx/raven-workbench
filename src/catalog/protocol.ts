@@ -1,0 +1,141 @@
+/** The single contract between the main thread and the catalog worker. */
+
+export type Kind = 'creature' | 'item' | 'spell' | 'animation';
+
+export type Row = Record<string, string | number | null>;
+
+export type Filters = {
+  classes: string[];
+  races: string[];
+  alignments: string[];
+  itemTypes: number[];
+  enchants: number[];
+  spellTypes: number[];
+  schools: number[];
+  spellLevels: number[];
+  named: 'any' | 'named' | 'unnamed';
+};
+
+export const EMPTY_FILTERS: Filters = {
+  classes: [],
+  races: [],
+  alignments: [],
+  itemTypes: [],
+  enchants: [],
+  spellTypes: [],
+  schools: [],
+  spellLevels: [],
+  named: 'any',
+};
+
+export type Sort = { key: string; dir: 'asc' | 'desc' };
+
+/** The sort a kind falls back to when nothing in the URL says otherwise. */
+export const DEFAULT_SORT: Record<Kind, Sort> = {
+  creature: { key: 'name', dir: 'asc' },
+  item: { key: 'name', dir: 'asc' },
+  spell: { key: 'name', dir: 'asc' },
+  animation: { key: 'frames', dir: 'desc' },
+};
+
+export type QueryRequest = {
+  queryId: number;
+  kind: Kind;
+  text: string;
+  filters: Filters;
+  sort: Sort;
+  offset: number;
+  limit: number;
+};
+
+export type FacetBucket = { value: string | number; label: string; count: number };
+
+export type QueryResponse = {
+  queryId: number;
+  rows: Row[];
+  total: number;
+  facets: Record<string, FacetBucket[]>;
+  ms: number;
+};
+
+export type ImportFile = { name: string; bytes: ArrayBuffer };
+
+export type WorkerRequest =
+  | { type: 'import'; files: ImportFile[] }
+  | { type: 'query'; request: QueryRequest }
+  | { type: 'record'; kind: Kind; resref: string };
+
+export type WorkerErrorCode =
+  | 'not-a-pack'
+  | 'ambiguous-file'
+  | 'ambiguous-role'
+  | 'incomplete-pack'
+  | 'row-rejected'
+  | 'sqlite'
+  | 'not-imported'
+  | 'bad-request';
+
+export type WorkerError = {
+  code: WorkerErrorCode;
+  message: string;
+  detail?: string;
+};
+
+export type ImportSummary = {
+  pack: {
+    id: string;
+    game: string;
+    label: string;
+    schemaVersion: number;
+    inputDigest: string;
+    importedAt: string;
+    extractorVersion: string | null;
+  };
+  files: {
+    role: string;
+    fileName: string;
+    sha256: string;
+    rowsRead: number;
+    rowsImported: number;
+    rowsRejected: number;
+    headerSize: number;
+    header: string;
+  }[];
+  counts: Record<Kind, number>;
+  unnamed: Record<'creature' | 'item' | 'spell', number>;
+  duplicateNames: Record<
+    'creature' | 'item' | 'spell',
+    { rows: number; distinct: number }
+  >;
+  normalization: {
+    signedThac0Rows: number;
+    signedResistanceRows: number;
+    sentinelAttacksRows: number;
+    acVsNatDifferingRows: number;
+  };
+  animationTotals: { frames: number; cycles: number };
+  gaps: {
+    minLevelAllZero: boolean;
+    itemsWithoutDamage: number;
+    spellsWithoutEffects: number;
+    animationsWithoutSignature: number;
+    itemsWithoutTypeLabel: number;
+  };
+  timings: { parseMs: number; insertMs: number; indexMs: number; totalMs: number };
+  rejected: { role: string; line: number; reason: string }[];
+};
+
+export type WorkerResponse =
+  | { type: 'progress'; phase: 'parsing' | 'inserting' | 'indexing'; done: number; total: number }
+  | { type: 'imported'; summary: ImportSummary }
+  | { type: 'failed'; error: WorkerError }
+  | { type: 'rows'; response: QueryResponse }
+  | {
+      type: 'record';
+      record: {
+        resource: Record<string, unknown>;
+        raw: string;
+        nameCount: number;
+      };
+    }
+  | { type: 'error'; queryId?: number; error: WorkerError };
