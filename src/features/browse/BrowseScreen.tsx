@@ -119,6 +119,7 @@ export function BrowseScreen() {
   const [inFlight, setInFlight] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [record, setRecord] = useState<RecordResponse | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
   const [recordLoading, setRecordLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -173,13 +174,22 @@ export function BrowseScreen() {
   useEffect(() => {
     if (!summary || !state.selected) {
       setRecord(null);
+      setRecordError(null);
       return;
     }
     let cancelled = false;
     setRecordLoading(true);
+    setRecordError(null);
     loadRecord(state.kind, state.selected)
       .then((next) => {
         if (!cancelled && next) setRecord(next);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        // A newer selection replacing this one is not a failure to report.
+        if (error instanceof Error && error.message === 'superseded') return;
+        setRecord(null);
+        setRecordError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
         if (!cancelled) setRecordLoading(false);
@@ -229,6 +239,7 @@ export function BrowseScreen() {
   const inspector = {
     kind: state.kind,
     record,
+    error: recordError,
     loading: recordLoading,
     packLabel: summary?.pack.label ?? null,
   };
@@ -380,7 +391,9 @@ export function BrowseScreen() {
             <Inspector {...inspector} />
           </div>
 
-          {state.selected && <InspectorSheet {...inspector} onClose={closeRecord} />}
+          {/* A record can only exist once a pack is loaded; until then the sheet would
+              just cover the folder picker. */}
+          {summary && state.selected && <InspectorSheet {...inspector} onClose={closeRecord} />}
         </div>
       )}
 

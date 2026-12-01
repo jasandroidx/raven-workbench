@@ -90,17 +90,17 @@ export function useCatalog(): CatalogHandle {
     }
   }, []);
 
+  /**
+   * A failed read rejects: returning null here would make "no row is selected" and "the
+   * row could not be read" indistinguishable in the inspector.
+   */
   const loadRecord = useCallback(async (kind: Kind, resref: string) => {
     const client = clientRef.current;
     if (!client) return null;
     const sequence = ++recordSequence.current;
-    try {
-      const record = await client.record(kind, resref);
-      if (sequence !== recordSequence.current) return null;
-      return record;
-    } catch {
-      return null;
-    }
+    const record = await client.record(kind, resref);
+    if (sequence !== recordSequence.current) return null;
+    return record;
   }, []);
 
   return { summary, importing, progress, importError, loadFiles, query, loadRecord };

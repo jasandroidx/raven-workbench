@@ -20,6 +20,8 @@ import {
 type Props = {
   kind: Kind;
   record: RecordResponse | null;
+  /** Why the selected record did not load; null when nothing failed. */
+  error: string | null;
   loading: boolean;
   packLabel: string | null;
   /** Only set where the panel floats over the ledger, so it needs its own way out. */
@@ -28,7 +30,7 @@ type Props = {
 
 type Resource = Record<string, unknown>;
 
-export function Inspector({ kind, record, loading, packLabel, onClose }: Props) {
+export function Inspector({ kind, record, error, loading, packLabel, onClose }: Props) {
   const [copied, setCopied] = useState(false);
   const resource = record?.resource ?? null;
   const resref = resource ? textCell(resource.resref) : '';
@@ -44,9 +46,20 @@ export function Inspector({ kind, record, loading, packLabel, onClose }: Props) 
           </div>
         )}
         <div className="flex flex-1 items-center justify-center p-6 text-center">
-          <p className="max-w-[240px] text-[12px] leading-relaxed text-muted">
-            {loading ? 'Loading record…' : 'Select a row to pin its specimen here.'}
-          </p>
+          {loading ? (
+            <p className="max-w-[240px] text-[12px] leading-relaxed text-muted">Loading record…</p>
+          ) : error ? (
+            <div className="max-w-[280px]">
+              <p className="text-[12px] text-bone">This record did not load.</p>
+              <p className="mt-2 break-words border-l-2 border-ember pl-2 text-left font-mono text-[10px] leading-relaxed text-ember">
+                {error}
+              </p>
+            </div>
+          ) : (
+            <p className="max-w-[240px] text-[12px] leading-relaxed text-muted">
+              Select a row to pin its specimen here.
+            </p>
+          )}
         </div>
       </div>
     );
