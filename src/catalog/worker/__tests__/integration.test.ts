@@ -7,10 +7,17 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { importPack } from '../import';
+import { pickInventoryFrame } from '../iconFrame';
 import { openDatabase } from '../sqlite';
 
 const PACK_DIR = process.env.RAVEN_PACK ?? join(homedir(), 'Downloads', 'baldur');
-const NAMES = ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv'];
+const NAMES = [
+  'creatures.csv',
+  'items.csv',
+  'spells.csv',
+  'manifest-cd2.csv',
+  join('icons', 'manifest.csv'),
+];
 const available = NAMES.every((name) => existsSync(join(PACK_DIR, name)));
 
 describe.skipIf(!available)('real extraction', () => {
@@ -37,6 +44,14 @@ describe.skipIf(!available)('real extraction', () => {
       });
       expect(summary.rejected).toHaveLength(0);
       expect(summary.animationTotals).toEqual({ frames: 308319, cycles: 42119 });
+      // Icons join on the manifest's source file: its `resref` is the BAM name and meets
+      // only a handful of item resrefs, while `source` covers 1,112 of the 1,990 items.
+      expect(summary.icons).toEqual({
+        rows: 3792,
+        inventorySources: 1112,
+        itemsCovered: 1112,
+      });
+      expect(summary.files.find((file) => file.role === 'icon')?.rowsImported).toBe(3792);
       expect(summary.pack.game).toBe('bg2');
       expect(summary.pack.inputDigest).toMatch(/^[0-9a-f]{64}$/);
       expect(summary.gaps.minLevelAllZero).toBe(true);
@@ -66,6 +81,22 @@ describe.skipIf(!available)('real extraction', () => {
       expect(dragon.map((row) => row.resref)).toEqual(['HDRAGRED', 'HDRAGSIL']);
 
       expect(db.value("SELECT COUNT(*) FROM resource WHERE kind = 'creature' AND name IS NULL")).toBe(32);
+
+      const swordFrames = db.select(
+        `SELECT frame_index, width, height FROM icon
+           WHERE kind = 'item-inventory' AND source_resref = 'SW1H01'
+           ORDER BY frame_index ASC`,
+      );
+      expect(swordFrames.map((row) => row.width)).toEqual([52, 32]);
+      expect(
+        pickInventoryFrame(
+          swordFrames.map((row) => ({
+            frameIndex: Number(row.frame_index),
+            width: Number(row.width),
+            height: Number(row.height),
+          })),
+        )?.frameIndex,
+      ).toBe(1);
 
       const hits = db.value(
         "SELECT COUNT(*) FROM resource WHERE id IN (SELECT rowid FROM resource_fts WHERE resource_fts MATCH '\"drag\"*')",

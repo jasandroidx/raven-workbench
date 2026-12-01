@@ -242,6 +242,11 @@ export function BrowseScreen() {
     error: recordError,
     loading: recordLoading,
     packLabel: summary?.pack.label ?? null,
+    icon: record?.icon ?? null,
+    readIcon: catalog.readIcon,
+    iconCoverage: summary
+      ? { covered: summary.icons.itemsCovered, total: summary.counts.item }
+      : null,
   };
 
   return (

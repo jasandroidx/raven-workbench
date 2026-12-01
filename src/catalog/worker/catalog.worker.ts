@@ -7,16 +7,19 @@ import type {
   Kind,
   QueryRequest,
   QueryResponse,
+  RecordIcon,
   WorkerRequest,
   WorkerResponse,
 } from '../protocol';
 import { CatalogError, toWorkerError } from './errors';
+import { pickInventoryFrame } from './iconFrame';
 import { importPack } from './import';
 import {
   buildPredicate,
   countSql,
   facetSql,
   facetSpecs,
+  iconSql,
   nameCountSql,
   namedFacetSql,
   recordSql,
@@ -191,8 +194,23 @@ function handleRecord(kind: Kind, resref: string): void {
     throw new CatalogError('bad-request', `No ${kind} named ${resref} in this pack.`);
   }
   const nameCount = Number(database.value(nameCountSql(), [kind, kind, resref]) ?? 1);
+  // Icons attach to items only: a spell or creature row has no plate image in this pass.
+  const icon =
+    kind === 'item' ? pickInventoryFrame(readIcons(database, resref)) : null;
   post({
     type: 'record',
-    record: { resource, nameCount: Math.max(1, nameCount) },
+    record: { resource, nameCount: Math.max(1, nameCount), icon },
   });
+}
+
+/** SQL columns are snake_case; the plate and the inspector take the camelCase shape. */
+function readIcons(database: SqlDb, resref: string): RecordIcon[] {
+  return database.select(iconSql(), [resref]).map((row) => ({
+    pngPath: String(row.png_path ?? ''),
+    bamResref: String(row.bam_resref ?? ''),
+    frameIndex: Number(row.frame_index ?? 0),
+    frames: Number(row.frames ?? 0),
+    width: row.width == null ? null : Number(row.width),
+    height: row.height == null ? null : Number(row.height),
+  }));
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
-import type { Kind } from '@/catalog/protocol';
+import type { Kind, RecordIcon } from '@/catalog/protocol';
 import type { RecordResponse } from '@/catalog/client';
 import { cn } from '@/lib/utils';
+import { ItemPlate } from './Plate';
 import {
   KIND_LABEL,
   copyText,
@@ -24,13 +25,27 @@ type Props = {
   error: string | null;
   loading: boolean;
   packLabel: string | null;
+  /** The item's inventory icon, resolved by the worker from the manifest. */
+  icon: RecordIcon | null;
+  readIcon: (pngPath: string) => File | null;
+  iconCoverage: { covered: number; total: number } | null;
   /** Only set where the panel floats over the ledger, so it needs its own way out. */
   onClose?: () => void;
 };
 
 type Resource = Record<string, unknown>;
 
-export function Inspector({ kind, record, error, loading, packLabel, onClose }: Props) {
+export function Inspector({
+  kind,
+  record,
+  error,
+  loading,
+  packLabel,
+  icon,
+  readIcon,
+  iconCoverage,
+  onClose,
+}: Props) {
   const [copied, setCopied] = useState(false);
   const resource = record?.resource ?? null;
   const resref = resource ? textCell(resource.resref) : '';
@@ -111,7 +126,14 @@ export function Inspector({ kind, record, error, loading, packLabel, onClose }: 
 
       <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
         {kind === 'creature' && <CreatureBody resource={resource} />}
-        {kind === 'item' && <ItemBody resource={resource} />}
+        {kind === 'item' && (
+          <ItemBody
+            resource={resource}
+            icon={icon}
+            readIcon={readIcon}
+            iconCoverage={iconCoverage}
+          />
+        )}
         {kind === 'spell' && <SpellBody resource={resource} />}
         {kind === 'animation' && <AnimationBody resource={resource} />}
       </div>
@@ -301,24 +323,43 @@ function ResistBar({ label, value }: { label: string; value: number | null }) {
   );
 }
 
-function ItemBody({ resource }: { resource: Resource }) {
+function ItemBody({
+  resource,
+  icon,
+  readIcon,
+  iconCoverage,
+}: {
+  resource: Resource;
+  icon: RecordIcon | null;
+  readIcon: (pngPath: string) => File | null;
+  iconCoverage: { covered: number; total: number } | null;
+}) {
   const dice = toText(resource.damage_dice);
+  const typeLabel = toText(resource.type_label);
+  const labelUnverified = typeLabel !== null && /^Type \d+$/.test(typeLabel);
+  const iconFile = icon ? readIcon(icon.pngPath) : null;
+
   return (
     <>
+      <ItemPlate resource={resource} icon={icon} readIcon={readIcon} />
+
       <Section title="Combat">
         {dice ? (
-          <>
-            <p className="font-mono text-[24px] leading-tight text-bone">{dice}</p>
-            <Grid>
-              <Field label="Type" value={intCell(resource.damage_type)} />
-              <Field label="THAC0" value={signedCell(resource.damage_thac0)} />
-              <Field label="Speed" value={intCell(resource.damage_speed)} />
-              <Field label="Range" value={intCell(resource.damage_range)} />
-              <Field label="Attacks" value={intCell(resource.damage_attacks)} />
-            </Grid>
-          </>
+          <Grid>
+            <Field label="Type code" value={intCell(resource.damage_type)} />
+            <Field label="THAC0 bonus" value={signedCell(resource.damage_thac0)} />
+            <Field label="Speed" value={intCell(resource.damage_speed)} />
+            <Field label="Range" value={intCell(resource.damage_range)} />
+            <Field label="Attacks" value={intCell(resource.damage_attacks)} />
+          </Grid>
         ) : (
           <p className="text-[12px] text-muted">No combat data</p>
+        )}
+        {dice && (
+          <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+            The damage string is parsed as extracted; the damage type is the CSV's numeric code
+            (there is no DAMAGE.IDS table in this pack), so it is not renamed here.
+          </p>
         )}
       </Section>
 
@@ -342,8 +383,56 @@ function ItemBody({ resource }: { resource: Resource }) {
         </p>
       </Section>
 
+      <Section title="Icon">
+        {icon ? (
+          <>
+            <Grid>
+              <Field label="Frame" value={`f${icon.frameIndex} of ${intCell(icon.frames)}`} />
+              <Field
+                label="Size"
+                value={
+                  icon.width !== null && icon.height !== null
+                    ? `${icon.width}\u00d7${icon.height}`
+                    : '—'
+                }
+              />
+            </Grid>
+            <Field label="BAM" value={icon.bamResref} />
+            <Field label="PNG" value={icon.pngPath} />
+            {!iconFile && (
+              <p className="mt-2 border-l-2 border-ember pl-2 text-[10px] leading-relaxed text-ember">
+                The manifest lists this PNG, but the folder you opened does not contain it.
+              </p>
+            )}
+            <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+              The manifest does not label its frames. This build draws the frame that fits the
+              game's 32×32 inventory slot and names it above rather than guessing.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-[12px] text-muted">No inventory icon in the manifest.</p>
+            {iconCoverage && (
+              <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+                {iconCoverage.covered.toLocaleString('en-US')} of{' '}
+                {iconCoverage.total.toLocaleString('en-US')} items in this pack carry one. A
+                missing plate is coverage, not a broken image.
+              </p>
+            )}
+          </>
+        )}
+      </Section>
+
       <Section title="Type">
-        <Field label="ITEMTYPE" value={`${intCell(resource.type_code)} · ${textCell(resource.type_label)}`} />
+        <Field
+          label="ITEMTYPE"
+          value={`${intCell(resource.type_code)} · ${textCell(resource.type_label)}`}
+        />
+        {labelUnverified && (
+          <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+            No verified ITEMTYPE.IDS label for this code, so the number is shown as extracted.
+          </p>
+        )}
       </Section>
     </>
   );

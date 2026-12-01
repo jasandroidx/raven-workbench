@@ -160,11 +160,20 @@ export const ANIMATION_CSV = [
   'MDGU1SAE,MDGU1SAE.tis,12,8',
 ].join('\n');
 
+/** Frame rows are ordered f0 before f1, which is how the extractor writes the manifest. */
+export const ICON_CSV = [
+  'png,resref,kind,source,name,frames,size',
+  'items/IRING01_f0.png,IRING01,item-inventory,RING01.itm,Signet Ring,2,30x30',
+  'items/IRING01_f1.png,IRING01,item-inventory,RING01.itm,Signet Ring,2,28x28',
+  'items/IB1-10_f0.png,B1-10,item-inventory,B1-10.itm,Broken Blade,1,32x24',
+].join('\n');
+
 export function packFiles() {
   return [
     { name: 'renamed-a.csv', text: CREATURE_CSV },
     { name: 'renamed-b.csv', text: ITEM_CSV },
     { name: 'renamed-c.csv', text: SPELL_CSV },
     { name: 'renamed-d.csv', text: ANIMATION_CSV },
+    { name: 'renamed-e.csv', text: ICON_CSV },
   ];
 }

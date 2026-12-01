@@ -4,7 +4,7 @@
  */
 import type { ImportFile, ImportSummary } from '../protocol';
 import { sha256Hex, packDigest } from './hash';
-import { parsePack, type AnyRecord, type ParsedPack } from './parse';
+import { parsePack, type AnyRecord, type IconRecord, type ParsedPack } from './parse';
 import { DDL, SCHEMA_VERSION } from './schema';
 import { buildSummary } from './summary';
 import { runInTransaction, type SqlDb } from './sqlite';
@@ -41,6 +41,10 @@ const SPELL_INSERT = `INSERT INTO spell (
 const ANIMATION_INSERT = `INSERT INTO animation (
   id, frames, cycles, source_label, extension_label, signature, signature_checked_at
 ) VALUES (${placeholders(7)})`;
+
+const ICON_INSERT = `INSERT INTO icon (
+  pack_id, source_resref, bam_resref, kind, png_path, frame_index, frames, width, height
+) VALUES (${placeholders(9)})`;
 
 const FILE_INSERT = `INSERT INTO import_file (
   pack_id, role, file_name, sha256, rows_read, rows_imported, rows_rejected, header_size, header
@@ -108,7 +112,7 @@ export async function importPack(
         baseName,
         shaByName.get(file.fileName) ?? '',
         file.rowsRead,
-        file.role === 'icon' ? 0 : file.rows.length,
+        file.rows.length,
         file.rejected.length,
         file.header.length,
         file.header.join(','),
@@ -120,6 +124,10 @@ export async function importPack(
 
     for (const file of parsed.files) {
       for (const record of file.rows) {
+        if (record.kind === 'icon') {
+          insertIcon(db, identity.id, record);
+          continue;
+        }
         insertRecord(db, identity.id, nextId, record);
         nextId += 1;
       }
@@ -150,7 +158,7 @@ export async function importPack(
       fileName: file.fileName,
       sha256: shaByName.get(file.fileName) ?? '',
       rowsRead: file.rowsRead,
-      rowsImported: file.role === 'icon' ? 0 : file.rows.length,
+      rowsImported: file.rows.length,
       rowsRejected: file.rejected.length,
       headerSize: file.header.length,
       header: file.header.join(','),
@@ -175,7 +183,26 @@ export async function importPack(
   return summary;
 }
 
-function insertRecord(db: SqlDb, packId: string, id: number, record: AnyRecord): void {
+type ResourceRecord = Exclude<AnyRecord, IconRecord>;
+
+function insertIcon(db: SqlDb, packId: string, record: IconRecord): void {
+  const statement = db.prepare(ICON_INSERT);
+  statement.bind([
+    packId,
+    record.sourceResref,
+    record.resref,
+    record.iconKind,
+    record.pngPath,
+    record.frameIndex,
+    record.frames,
+    record.width,
+    record.height,
+  ]);
+  statement.step();
+  statement.finalize();
+}
+
+function insertRecord(db: SqlDb, packId: string, id: number, record: ResourceRecord): void {
   const resource = db.prepare(RESOURCE_INSERT);
   const searchText = buildSearchText(record);
   resource.bind([id, packId, record.kind, record.resref, record.name, searchText]);
@@ -286,7 +313,7 @@ function insertRecord(db: SqlDb, packId: string, id: number, record: AnyRecord):
   }
 }
 
-function buildSearchText(record: AnyRecord): string {
+function buildSearchText(record: ResourceRecord): string {
   switch (record.kind) {
     case 'creature':
       return [record.name, record.classLabel, record.raceLabel, record.alignmentLabel]

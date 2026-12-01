@@ -1,5 +1,5 @@
 /** The schema from PHASE-1 §4, written once. Nothing mutates the database after import. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const DDL = `
 CREATE TABLE source_pack (
@@ -89,6 +89,21 @@ CREATE TABLE animation (
   signature_checked_at TEXT
 );
 
+-- Icon manifest rows. Keyed by the file the icon draws (the manifest's source column,
+-- e.g. SW1H01.itm), not by resref (the BAM, e.g. ISW1H01): the two agree on only 21 of
+-- the 1,990 items, while the source joins 1,112.
+CREATE TABLE icon (
+  pack_id       TEXT NOT NULL REFERENCES source_pack(id),
+  source_resref TEXT NOT NULL COLLATE NOCASE,
+  bam_resref    TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  png_path      TEXT NOT NULL,
+  frame_index   INTEGER NOT NULL,
+  frames        INTEGER NOT NULL,
+  width         INTEGER,
+  height        INTEGER
+);
+
 CREATE TABLE import_summary (
   pack_id TEXT PRIMARY KEY REFERENCES source_pack(id),
   json TEXT NOT NULL
@@ -114,4 +129,5 @@ CREATE INDEX item_type ON item(type_code);
 CREATE INDEX item_enchant ON item(enchant);
 CREATE INDEX spell_school ON spell(school, spell_level);
 CREATE INDEX animation_frames ON animation(frames);
+CREATE INDEX icon_source ON icon(kind, source_resref, frame_index);
 `;

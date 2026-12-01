@@ -22,12 +22,19 @@ export type CatalogHandle = {
   loadFiles: (files: File[]) => Promise<void>;
   query: (request: Omit<QueryRequest, 'queryId'>) => Promise<QueryResponse | null>;
   loadRecord: (kind: Kind, resref: string) => Promise<RecordResponse | null>;
+  /**
+   * The picked file behind a manifest PNG path, or null when the folder did not include
+   * it. These are the browser's File handles: bytes are read only when the plate draws
+   * one, and nothing is copied into the database or the repository.
+   */
+  readIcon: (pngPath: string) => File | null;
 };
 
 export function useCatalog(): CatalogHandle {
   const clientRef = useRef<CatalogClient | null>(null);
   const querySequence = useRef(0);
   const recordSequence = useRef(0);
+  const iconFiles = useRef<Map<string, File>>(new Map());
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [importing, setImporting] = useState(false);
@@ -49,6 +56,7 @@ export function useCatalog(): CatalogHandle {
   const loadFiles = useCallback(async (files: File[]) => {
     const client = clientRef.current;
     if (!client) return;
+    iconFiles.current = collectIconFiles(files);
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
@@ -103,5 +111,29 @@ export function useCatalog(): CatalogHandle {
     return record;
   }, []);
 
-  return { summary, importing, progress, importError, loadFiles, query, loadRecord };
+  const readIcon = useCallback((pngPath: string) => {
+    return iconFiles.current.get(iconPathKey(pngPath)) ?? null;
+  }, []);
+
+  return { summary, importing, progress, importError, loadFiles, query, loadRecord, readIcon };
+}
+
+function iconPathKey(path: string): string {
+  return path.replace(/\\/g, '/').toLowerCase();
+}
+
+/**
+ * The manifest's `png` column is relative to the icon folder (`items/ISW1H01_f1.png`),
+ * while the picker reports `baldur/icons/items/ISW1H01_f1.png`. Key both spellings, and
+ * key every file rather than filtering by extension: the manifest already named the file.
+ */
+function collectIconFiles(files: File[]): Map<string, File> {
+  const byPath = new Map<string, File>();
+  for (const file of files) {
+    const path = iconPathKey(file.webkitRelativePath || file.name);
+    byPath.set(path, file);
+    const marker = path.lastIndexOf('icons/');
+    if (marker >= 0) byPath.set(path.slice(marker + 'icons/'.length), file);
+  }
+  return byPath;
 }

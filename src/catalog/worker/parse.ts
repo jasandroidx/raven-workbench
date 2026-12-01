@@ -160,7 +160,29 @@ export type AnimationRecord = {
   raw: RawRow;
 };
 
-export type AnyRecord = CreatureRecord | ItemRecord | SpellRecord | AnimationRecord;
+/**
+ * An icon-manifest row. Not a browsable resource: it attaches to the item or spell file
+ * it draws. `sourceResref` is the manifest's `source` column (the .itm/.spl); `resref`
+ * is the BAM the frames were decoded from, and the two are not interchangeable.
+ */
+export type IconRecord = {
+  kind: 'icon';
+  resref: string;
+  sourceResref: string;
+  iconKind: string;
+  pngPath: string;
+  frameIndex: number;
+  frames: number;
+  width: number | null;
+  height: number | null;
+};
+
+export type AnyRecord =
+  | CreatureRecord
+  | ItemRecord
+  | SpellRecord
+  | AnimationRecord
+  | IconRecord;
 
 export type ParsedFile = {
   role: Role;
@@ -282,10 +304,7 @@ export function parsePack(
 }
 
 function buildFile(role: Role, fileName: string, header: string[], rows: RawRow[]): ParsedFile {
-  // An icon manifest is recorded in import_file but never ingested in Phase 1.
-  if (role === 'icon') {
-    return { role, fileName, header, rowsRead: rows.length, rows: [], rejected: [] };
-  }
+  if (role === 'icon') return buildIconFile(fileName, header, rows);
 
   const out: AnyRecord[] = [];
   const rejected: ParsedFile['rejected'] = [];
@@ -321,6 +340,51 @@ function buildFile(role: Role, fileName: string, header: string[], rows: RawRow[
   });
 
   return { role, fileName, header, rowsRead: rows.length, rows: out, rejected };
+}
+
+/**
+ * The frame index is the row's position within its (kind, source) set, not a guess from
+ * the PNG's filename: the manifest lists f0 before f1 for every icon in this extraction.
+ */
+function buildIconFile(fileName: string, header: string[], rows: RawRow[]): ParsedFile {
+  const out: IconRecord[] = [];
+  const rejected: ParsedFile['rejected'] = [];
+  const frameCounters = new Map<string, number>();
+
+  rows.forEach((row, index) => {
+    const line = index + 2;
+    const source = optionalText(row.source);
+    const pngPath = optionalText(row.png);
+    if (!source || !pngPath) {
+      rejected.push({ role: 'icon', line, reason: 'icon row without a source file or PNG' });
+      return;
+    }
+    const sourceResref = normalizeResref(source);
+    if (!RESREF_PATTERN.test(sourceResref)) {
+      rejected.push({ role: 'icon', line, reason: `invalid source resref "${source}"` });
+      return;
+    }
+    const iconKind = optionalText(row.kind) ?? 'unknown';
+    const key = `${iconKind}|${sourceResref}`;
+    const frameIndex = frameCounters.get(key) ?? 0;
+    frameCounters.set(key, frameIndex + 1);
+
+    const size = optionalText(row.size);
+    const measured = size ? /^(\d+)\s*x\s*(\d+)$/i.exec(size) : null;
+    out.push({
+      kind: 'icon',
+      resref: normalizeResref(optionalText(row.resref) ?? source),
+      sourceResref,
+      iconKind,
+      pngPath,
+      frameIndex,
+      frames: optionalInt(row.frames) ?? 1,
+      width: measured ? Number(measured[1]) : null,
+      height: measured ? Number(measured[2]) : null,
+    });
+  });
+
+  return { role: 'icon', fileName, header, rowsRead: rows.length, rows: out, rejected };
 }
 
 function str(row: RawRow, key: string): string | null {

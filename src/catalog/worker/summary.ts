@@ -37,6 +37,22 @@ export function buildSummary(input: SummaryInput): ImportSummary {
     counts[kind] = number(db.value('SELECT COUNT(*) AS n FROM resource WHERE kind = ?', [kind]));
   }
 
+  // Joined on the manifest's source file, which is the only column that meets the item
+  // resrefs: `resref` is the BAM name and matches 21 rows, `source` matches 1,112.
+  const icons = {
+    rows: number(db.value('SELECT COUNT(*) AS n FROM icon')),
+    inventorySources: number(
+      db.value("SELECT COUNT(DISTINCT source_resref) AS n FROM icon WHERE kind = 'item-inventory'"),
+    ),
+    itemsCovered: number(
+      db.value(
+        `SELECT COUNT(*) AS n FROM resource r WHERE r.kind = 'item'
+           AND EXISTS (SELECT 1 FROM icon i
+                       WHERE i.kind = 'item-inventory' AND i.source_resref = r.resref)`,
+      ),
+    ),
+  };
+
   const unnamed = {} as ImportSummary['unnamed'];
   const duplicateNames = {} as ImportSummary['duplicateNames'];
   for (const kind of ['creature', 'item', 'spell'] as const) {
@@ -104,6 +120,8 @@ export function buildSummary(input: SummaryInput): ImportSummary {
         frames += record.frames;
         cycles += record.cycles;
         break;
+      case 'icon':
+        break;
     }
   }
 
@@ -128,6 +146,7 @@ export function buildSummary(input: SummaryInput): ImportSummary {
       acVsNatDifferingRows,
     },
     animationTotals: { frames, cycles },
+    icons,
     gaps: {
       minLevelAllZero,
       itemsWithoutDamage,

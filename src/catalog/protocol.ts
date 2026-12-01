@@ -116,6 +116,15 @@ export type ImportSummary = {
     acVsNatDifferingRows: number;
   };
   animationTotals: { frames: number; cycles: number };
+  /**
+   * Icon coverage. `rows` is every manifest row kept; inventorySources are distinct item
+   * files the manifest draws, joined on `source` (the .itm), never on `resref`.
+   */
+  icons: {
+    rows: number;
+    inventorySources: number;
+    itemsCovered: number;
+  };
   gaps: {
     minLevelAllZero: boolean;
     itemsWithoutDamage: number;
@@ -134,6 +143,16 @@ export type WorkerResponse =
   | { type: 'rows'; response: QueryResponse }
   | {
       type: 'record';
-      record: { resource: Record<string, unknown>; nameCount: number };
+      record: { resource: Record<string, unknown>; nameCount: number; icon: RecordIcon | null };
     }
   | { type: 'error'; queryId?: number; error: WorkerError };
+
+/** One icon-manifest row, as the inspector and the plate need it. */
+export type RecordIcon = {
+  pngPath: string;
+  bamResref: string;
+  frameIndex: number;
+  frames: number;
+  width: number | null;
+  height: number | null;
+};

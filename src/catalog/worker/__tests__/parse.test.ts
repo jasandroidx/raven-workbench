@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CatalogError } from '../errors';
-import { parsePack } from '../parse';
+import { parsePack, type IconRecord } from '../parse';
 import {
   ANIMATION_CSV,
   CREATURE_CSV,
@@ -13,14 +13,14 @@ describe('parsePack', () => {
   it('identifies files by header even when the filenames are wrong', () => {
     const pack = parsePack(packFiles());
     const roles = pack.files.map((file) => file.role).sort();
-    expect(roles).toEqual(['animation', 'creature', 'item', 'spell']);
+    expect(roles).toEqual(['animation', 'creature', 'icon', 'item', 'spell']);
     expect(pack.rejected).toHaveLength(0);
   });
 
   it('counts rows per role', () => {
     const pack = parsePack(packFiles());
     const counts = Object.fromEntries(pack.files.map((file) => [file.role, file.rows.length]));
-    expect(counts).toEqual({ creature: 3, item: 2, spell: 2, animation: 2 });
+    expect(counts).toEqual({ creature: 3, item: 2, spell: 2, animation: 2, icon: 3 });
   });
 
   it('normalizes at parse time and keeps the raw byte beside it', () => {
@@ -123,12 +123,21 @@ describe('parsePack', () => {
     }
   });
 
-  it('records but does not ingest an icon manifest', () => {
-    const icons = 'png,resref,kind,source,name,frames,size\n1.png,ICON01,item,x,Icon,1,1x1';
-    const pack = parsePack([...packFiles(), { name: 'icons/manifest.csv', text: icons }]);
-    const icon = pack.files.find((file) => file.role === 'icon');
-    expect(icon?.rowsRead).toBe(1);
-    expect(icon?.rows).toHaveLength(0);
+  it('ingests icon rows under the file they draw, not under the manifest resref', () => {
+    const pack = parsePack(packFiles());
+    const iconFile = pack.files.find((file) => file.role === 'icon');
+    expect(iconFile?.rowsRead).toBe(3);
+    expect(iconFile?.rows).toHaveLength(3);
+
+    const ring = iconFile?.rows.filter(
+      (row): row is IconRecord => row.kind === 'icon' && row.sourceResref === 'RING01',
+    );
+    if (!ring || ring.length !== 2) throw new Error('no ring frames');
+    // `resref` is the BAM; `sourceResref` is the .itm the icon belongs to.
+    expect(ring.map((row) => row.resref)).toEqual(['IRING01', 'IRING01']);
+    expect(ring.map((row) => row.frameIndex)).toEqual([0, 1]);
+    expect(ring[1].width).toBe(28);
+    expect(ring[1].height).toBe(28);
   });
 
   it('reads the animation manifest without inventing a name', () => {

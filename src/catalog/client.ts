@@ -8,6 +8,7 @@ import type {
   Kind,
   QueryRequest,
   QueryResponse,
+  RecordIcon,
   WorkerRequest,
   WorkerResponse,
 } from './protocol';
@@ -21,6 +22,8 @@ type ImportProgress = {
 export type RecordResponse = {
   resource: Record<string, unknown>;
   nameCount: number;
+  /** The inventory icon the manifest resolved, if any; null for kinds without one. */
+  icon: RecordIcon | null;
 };
 
 type Deferred<T> = {

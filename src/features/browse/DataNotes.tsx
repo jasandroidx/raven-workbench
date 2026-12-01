@@ -91,6 +91,11 @@ export function DataNotes({ summary, onClose }: Props) {
             <Row label="Spells" value={intCell(counts.spell)} />
             <Row label="Animations" value={intCell(counts.animation)} />
             <Row
+              label="Items with an inventory icon"
+              value={`${intCell(summary.icons.itemsCovered)} / ${intCell(counts.item)}`}
+            />
+            <Row label="Icon manifest rows" value={intCell(summary.icons.rows)} />
+            <Row
               label="Unnamed"
               value={`${unnamed.creature} / ${unnamed.item} / ${unnamed.spell}`}
             />
@@ -101,6 +106,10 @@ export function DataNotes({ summary, onClose }: Props) {
             <p className="pt-1 text-[10px] text-muted/80">
               Unnamed and duplicate counts are creature / item / spell. Resrefs are always shown;
               a name is not an identifier.
+            </p>
+            <p className="pt-1 text-[10px] text-muted/80">
+              Icons join on the manifest's source file (the .itm), not its resref, which is the BAM
+              name.
             </p>
           </Block>
 
