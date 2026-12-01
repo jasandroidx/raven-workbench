@@ -1,5 +1,5 @@
 import type { Kind, Row } from '@/catalog/protocol';
-import { displayName, intCell, isUnnamed, textCell, toNumber } from './format';
+import { displayName, intCell, textCell, toNumber } from './format';
 
 export type Column = {
   key: string;
@@ -190,13 +190,3 @@ export const COLUMNS: Record<Kind, Column[]> = {
   spell: spellColumns,
   animation: animationColumns,
 };
-
-export function rowKey(row: Row): string {
-  return textCell(row.resref);
-}
-
-export function rowLabel(row: Row): string {
-  const name = displayName(row);
-  const resref = textCell(row.resref);
-  return isUnnamed(row) ? `${resref} (unnamed)` : `${name} — ${resref}`;
-}

@@ -34,27 +34,27 @@ export const LIST_SELECT: Record<Kind, string> = {
   animation: `r.id, r.resref, t.frames, t.cycles, t.source_label, t.extension_label`,
 };
 
-/** The full row, fetched only when a row is selected. */
+/**
+ * The fields the inspector draws, fetched only when a row is selected. Nothing else is
+ * selected: an unused column here is payload through structured clone for no reader.
+ */
 export const RECORD_SELECT: Record<Kind, string> = {
   creature: `r.id, r.resref, r.name,
-    t.class AS class_value, t.class_label,
-    t.race AS race_value, t.race_label,
-    t.alignment AS alignment_value, t.alignment_label,
-    t.hp, t.ac, t.ac_nat, t.thac0, t.thac0_raw, t.attacks, t.attacks_raw, t.xp, t.gold, t.level1,
+    t.class_label, t.race_label, t.alignment_label,
+    t.hp, t.ac, t.ac_nat, t.thac0, t.attacks, t.attacks_raw, t.xp, t.gold,
     t.str, t.dex, t.con, t.int_, t.wis, t.cha, t.morale,
     t.save_death, t.save_wand, t.save_poly, t.save_breath, t.save_spell,
     t.res_fire, t.res_cold, t.res_elec, t.res_acid, t.res_magic,
     t.res_slash, t.res_crush, t.res_pierce, t.res_missile,
-    t.ea, t.general, t.specific, t.gender, t.kit, t.deathvar, t.dialog, t.script,
-    t.has_name`,
+    t.ea, t.general, t.specific, t.gender, t.kit, t.deathvar, t.dialog, t.script`,
   item: `r.id, r.resref, r.name, t.type_code, t.type_label,
     t.price, t.stack, t.weight, t.enchant,
-    t.damage, t.damage_dice, t.damage_type, t.damage_thac0, t.damage_speed,
-    t.damage_range, t.damage_attacks, t.min_level, t.has_name`,
+    t.damage_dice, t.damage_type, t.damage_thac0, t.damage_speed,
+    t.damage_range, t.damage_attacks`,
   spell: `r.id, r.resref, r.name, t.spell_type, t.type_label,
     t.school, t.school_label, t.spell_level, t.cast_time, t.cast_range,
-    t.effect_count, t.effects_json, t.has_name`,
-  animation: `r.id, r.resref, t.frames, t.cycles, t.source_label, t.extension_label, t.signature`,
+    t.effect_count, t.effects_json`,
+  animation: `r.id, r.resref, t.frames, t.cycles, t.source_label, t.extension_label`,
 };
 
 const NAME_SORT = 'COALESCE(r.name, r.resref) COLLATE NOCASE';
@@ -225,7 +225,7 @@ export function rowsSql(kind: Kind, where: string, sort: Sort): string {
 }
 
 export function recordSql(kind: Kind): string {
-  return `SELECT ${RECORD_SELECT[kind]}, t.raw_json
+  return `SELECT ${RECORD_SELECT[kind]}
     FROM resource r JOIN ${KIND_TABLE[kind]} t ON t.id = r.id
     WHERE r.kind = ? AND r.resref = ? COLLATE NOCASE
     LIMIT 1`;

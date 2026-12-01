@@ -55,10 +55,11 @@ export function ResultTable({
   };
 
   const jump = (index: number) => {
-    const row = rows[Math.max(0, Math.min(rows.length - 1, index))];
+    const next = Math.max(0, Math.min(rows.length - 1, index));
+    const row = rows[next];
     if (!row) return;
     onSelect(toText(row.resref) ?? '');
-    virtualizer.scrollToIndex(rows.indexOf(row), { align: 'auto' });
+    virtualizer.scrollToIndex(next, { align: 'auto' });
   };
 
   useEffect(() => {

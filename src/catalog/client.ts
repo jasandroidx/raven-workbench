@@ -20,7 +20,6 @@ type ImportProgress = {
 
 export type RecordResponse = {
   resource: Record<string, unknown>;
-  raw: string;
   nameCount: number;
 };
 
@@ -75,15 +74,6 @@ export class CatalogClient {
     });
     this.send({ type: 'query', request: { ...request, queryId } });
     return promise;
-  }
-
-  /** Drops any in-flight query; used when a newer query supersedes it. */
-  supersede(queryId: number): void {
-    const waiter = this.pending.get(queryId);
-    if (waiter) {
-      this.pending.delete(queryId);
-      waiter.reject(new Error('superseded'));
-    }
   }
 
   record(kind: Kind, resref: string): Promise<RecordResponse> {

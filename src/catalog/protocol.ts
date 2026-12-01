@@ -52,6 +52,8 @@ export type FacetBucket = { value: string | number; label: string; count: number
 
 export type QueryResponse = {
   queryId: number;
+  /** Echoed so the screen never draws one kind's rows under another kind's columns. */
+  kind: Kind;
   rows: Row[];
   total: number;
   facets: Record<string, FacetBucket[]>;
@@ -132,10 +134,6 @@ export type WorkerResponse =
   | { type: 'rows'; response: QueryResponse }
   | {
       type: 'record';
-      record: {
-        resource: Record<string, unknown>;
-        raw: string;
-        nameCount: number;
-      };
+      record: { resource: Record<string, unknown>; nameCount: number };
     }
   | { type: 'error'; queryId?: number; error: WorkerError };

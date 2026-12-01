@@ -146,7 +146,7 @@ catalog.worker.ts
   └─ lazily rebuild resource_tri on the first zero-result text search
         ▼
 query messages ──► rows + total + facets + measured ms
-record message ─► one full row incl. raw_json
+record message ─► one record, inspector fields only
 ```
 
 The main thread never parses CSV and never runs SQL. The worker never touches the DOM. The
@@ -416,9 +416,8 @@ export type WorkerResponse =
   | { type: 'failed'; error: WorkerError }
   | { type: 'rows'; response: QueryResponse }
   | { type: 'record'; record: {
-      resource: Record<string, unknown>;
-      raw: string;                 // raw_json: the CSV row as key/value, pre-normalization
-      nameCount: number;           // rows of this kind sharing this name (1 when unique)
+      resource: Record<string, unknown>;  // only the fields the inspector draws
+      nameCount: number;                  // rows of this kind sharing this name (1 when unique)
     } }
   | { type: 'error'; queryId?: number; error: WorkerError };
 
@@ -559,7 +558,7 @@ stay the source of truth; they are wrapped, not re-picked:
 | Path | Action | Responsibility | Done when |
 |---|---|---|---|
 | `src/App.tsx` | replace | Top bar + mode tabs (Browse active; other modes render an honest "later milestone" line, no fake screens) + `<BrowseScreen />` | shell at 1440 has no page scroll |
-| `src/features/browse/BrowseScreen.tsx` | add | Layout grid, reducer for kind/query/filters/sort/selection, URL sync, query effects | one owner of screen state |
+| `src/features/browse/BrowseScreen.tsx` | add | Layout grid, reducer for kind/query/filters/sort/selection, URL sync, query effects; below 1280px the selected record opens as a sheet over the ledger | one owner of screen state; a selection is never fetched without somewhere to show it |
 | `src/features/browse/useCatalog.ts` | add | Screen state over `catalog.client`: folder pick, import progress, query with `queryId` guard, timings, error state | no stale response can commit |
 | `src/features/browse/TopBar.tsx` | add | Wordmark, tabs, search field (`/`, Esc), pack button → Data notes; ⌘K is not rendered until the palette ships in Phase 2 | search is the only always-visible input |
 | `src/features/browse/LibraryRail.tsx` | add | Kinds + real counts from `import_summary`, animations as secondary library | counts are 0 before import |

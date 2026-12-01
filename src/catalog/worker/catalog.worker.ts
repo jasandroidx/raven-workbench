@@ -161,6 +161,7 @@ function handleQuery(request: QueryRequest): void {
 
   const response: QueryResponse = {
     queryId: request.queryId,
+    kind: request.kind,
     rows: rows as QueryResponse['rows'],
     total,
     facets,
@@ -185,17 +186,13 @@ function ensureTrigram(database: SqlDb): void {
 
 function handleRecord(kind: Kind, resref: string): void {
   const database = requireDb();
-  const row = database.select(recordSql(kind), [kind, resref])[0];
-  if (!row) {
+  const resource = database.select(recordSql(kind), [kind, resref])[0];
+  if (!resource) {
     throw new CatalogError('bad-request', `No ${kind} named ${resref} in this pack.`);
   }
-  const raw = String(row.raw_json ?? '{}');
-  delete row.raw_json;
-  const nameCount = Number(
-    database.value(nameCountSql(), [kind, kind, resref]) ?? 1,
-  );
+  const nameCount = Number(database.value(nameCountSql(), [kind, kind, resref]) ?? 1);
   post({
     type: 'record',
-    record: { resource: row, raw, nameCount: Math.max(1, nameCount) },
+    record: { resource, nameCount: Math.max(1, nameCount) },
   });
 }

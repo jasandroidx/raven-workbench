@@ -16,7 +16,7 @@ import { COLUMNS } from './columns';
 import { DataNotes } from './DataNotes';
 import { EmptyPack } from './EmptyPack';
 import { FilterPanel } from './FilterPanel';
-import { Inspector } from './Inspector';
+import { Inspector, InspectorSheet } from './Inspector';
 import { LibraryRail } from './LibraryRail';
 import { ResultTable } from './ResultTable';
 import { StatusBar } from './StatusBar';
@@ -125,6 +125,7 @@ export function BrowseScreen() {
   // `useCatalog` returns a fresh handle object each render, so effects must depend
   // on its stable members rather than the handle itself or they re-run forever.
   const { summary, query, loadRecord } = catalog;
+  const closeRecord = () => dispatch({ type: 'select', resref: null });
 
   useEffect(() => {
     const input = fileInput.current;
@@ -189,6 +190,17 @@ export function BrowseScreen() {
   }, [summary, state.kind, state.selected, loadRecord]);
 
   useEffect(() => {
+    if (!state.selected) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (event.key === 'Escape') dispatch({ type: 'select', resref: null });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state.selected]);
+
+  useEffect(() => {
     const url = writeUrl({
       kind: state.kind,
       text: state.committed,
@@ -201,15 +213,25 @@ export function BrowseScreen() {
   }, [state.kind, state.committed, state.sort, state.filters, state.selected]);
 
   const columns = COLUMNS[state.kind];
-  const rows = result?.rows ?? [];
-  const facets: Record<string, FacetBucket[]> = result?.facets ?? {};
-  const total = result?.total ?? 0;
+  // A response for the kind you just left is not this kind's data: while the new query runs,
+  // show no rows rather than the old rows under the new columns.
+  const current = result && result.kind === state.kind ? result : null;
+  const rows = current?.rows ?? [];
+  const facets: Record<string, FacetBucket[]> = current?.facets ?? {};
+  const total = current?.total ?? 0;
 
   const chips = useMemo(() => buildChips(state.filters, facets), [state.filters, facets]);
 
   const emptyHint = state.committed
     ? `No ${KIND_PLURAL[state.kind]} match “${state.committed}”.`
     : `No ${KIND_PLURAL[state.kind]} in this pack.`;
+
+  const inspector = {
+    kind: state.kind,
+    record,
+    loading: recordLoading,
+    packLabel: summary?.pack.label ?? null,
+  };
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-ink">
@@ -332,44 +354,39 @@ export function BrowseScreen() {
                 </p>
               </div>
             ) : (
-              <>
-                <div
-                  className={cn(
-                    'min-h-0 flex-1 transition-opacity',
-                    inFlight && result ? 'opacity-55' : 'opacity-100',
-                  )}
-                >
-                  <ResultTable
-                    kind={state.kind}
-                    rows={rows}
-                    total={total}
-                    columns={columns}
-                    sort={state.sort}
-                    onSort={(key) => dispatch({ type: 'sort', key })}
-                    selected={state.selected}
-                    onSelect={(resref) => dispatch({ type: 'select', resref })}
-                    loading={inFlight && !result}
-                    emptyHint={emptyHint}
-                  />
-                </div>
-              </>
+              <div
+                className={cn(
+                  'min-h-0 flex-1 transition-opacity',
+                  inFlight && current ? 'opacity-55' : 'opacity-100',
+                )}
+              >
+                <ResultTable
+                  kind={state.kind}
+                  rows={rows}
+                  total={total}
+                  columns={columns}
+                  sort={state.sort}
+                  onSort={(key) => dispatch({ type: 'sort', key })}
+                  selected={state.selected}
+                  onSelect={(resref) => dispatch({ type: 'select', resref })}
+                  loading={inFlight && !current}
+                  emptyHint={emptyHint}
+                />
+              </div>
             )}
           </section>
 
-          <div className="hidden min-h-0 xl:block">
-            <Inspector
-              kind={state.kind}
-              record={record}
-              loading={recordLoading}
-              packLabel={summary?.pack.label ?? null}
-            />
+          <div className="hidden min-h-0 border-l border-line xl:block">
+            <Inspector {...inspector} />
           </div>
+
+          {state.selected && <InspectorSheet {...inspector} onClose={closeRecord} />}
         </div>
       )}
 
       <StatusBar
         total={total}
-        ms={result?.ms ?? null}
+        ms={current?.ms ?? null}
         summary={summary}
         inFlight={inFlight}
         onOpenNotes={() => setNotesOpen(true)}

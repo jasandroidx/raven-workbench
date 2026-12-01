@@ -1,6 +1,6 @@
 /** The summary the Data notes panel renders. It has no prose counts of its own. */
 import type { ImportSummary, Kind } from '../protocol';
-import type { AnyRecord, ParsedPack, Role } from './parse';
+import type { ParsedPack, Role } from './parse';
 import type { SqlDb } from './sqlite';
 
 export type SummaryInput = {
@@ -146,8 +146,4 @@ export function buildSummary(input: SummaryInput): ImportSummary {
 
 function number(value: unknown): number {
   return typeof value === 'number' ? value : Number(value ?? 0);
-}
-
-export function countRecords(records: AnyRecord[], kind: AnyRecord['kind']): number {
-  return records.filter((record) => record.kind === kind).length;
 }

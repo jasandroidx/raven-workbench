@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, X } from 'lucide-react';
 import type { Kind } from '@/catalog/protocol';
 import type { RecordResponse } from '@/catalog/client';
 import { cn } from '@/lib/utils';
@@ -22,11 +22,13 @@ type Props = {
   record: RecordResponse | null;
   loading: boolean;
   packLabel: string | null;
+  /** Only set where the panel floats over the ledger, so it needs its own way out. */
+  onClose?: () => void;
 };
 
 type Resource = Record<string, unknown>;
 
-export function Inspector({ kind, record, loading, packLabel }: Props) {
+export function Inspector({ kind, record, loading, packLabel, onClose }: Props) {
   const [copied, setCopied] = useState(false);
   const resource = record?.resource ?? null;
   const resref = resource ? textCell(resource.resref) : '';
@@ -35,7 +37,12 @@ export function Inspector({ kind, record, loading, packLabel }: Props) {
 
   if (!record || !resource) {
     return (
-      <div className="flex h-full flex-col border-l border-line bg-cabinet">
+      <div className="flex h-full flex-col bg-cabinet">
+        {onClose && (
+          <div className="flex justify-end px-4 pt-3">
+            <CloseButton onClose={onClose} />
+          </div>
+        )}
         <div className="flex flex-1 items-center justify-center p-6 text-center">
           <p className="max-w-[240px] text-[12px] leading-relaxed text-muted">
             {loading ? 'Loading record…' : 'Select a row to pin its specimen here.'}
@@ -46,30 +53,30 @@ export function Inspector({ kind, record, loading, packLabel }: Props) {
   }
 
   return (
-    <aside
-      className="flex h-full flex-col overflow-hidden border-l border-line bg-cabinet"
-      aria-label="Record inspector"
-    >
+    <aside className="flex h-full flex-col overflow-hidden bg-cabinet" aria-label="Record inspector">
       <header className="border-b border-line px-5 pb-4 pt-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <p className="text-[10px] uppercase tracking-[0.16em] text-muted">
             {KIND_LABEL[kind]} · {packLabel ?? 'pack'}
           </p>
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await copyText(resref);
-              if (ok) {
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1200);
-              }
-            }}
-            className="inline-flex items-center gap-1 rounded-sm border border-line-strong px-2 py-1 font-mono text-[10px] text-muted hover:border-brass hover:text-bone"
-            title="Copy resref"
-          >
-            {copied ? <Check size={11} /> : <Copy size={11} />}
-            {copied ? 'copied' : 'copy'}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyText(resref);
+                if (ok) {
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1200);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-sm border border-line-strong px-2 py-1 font-mono text-[10px] text-muted hover:border-brass hover:text-bone"
+              title="Copy resref"
+            >
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              {copied ? 'copied' : 'copy'}
+            </button>
+            {onClose && <CloseButton onClose={onClose} />}
+          </div>
         </div>
         <h2
           className={cn(
@@ -96,6 +103,36 @@ export function Inspector({ kind, record, loading, packLabel }: Props) {
         {kind === 'animation' && <AnimationBody resource={resource} />}
       </div>
     </aside>
+  );
+}
+
+/**
+ * Below 1280px there is no third column, so a selected record would otherwise load and never
+ * appear. The sheet is the same panel over the ledger, dismissed by Escape, its button or a
+ * click outside.
+ */
+export function InspectorSheet(props: Props & { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-30 flex justify-end xl:hidden">
+      <div className="absolute inset-0 bg-ink/70" onClick={props.onClose} aria-hidden />
+      <div className="relative flex h-full w-[400px] max-w-[92vw] border-l border-line bg-cabinet shadow-[-24px_0_48px_rgba(0,0,0,0.55)]">
+        <Inspector {...props} />
+      </div>
+    </div>
+  );
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close record"
+      title="Close record"
+      className="rounded-sm border border-line-strong p-1 text-muted hover:border-brass hover:text-bone"
+    >
+      <X size={12} />
+    </button>
   );
 }
 

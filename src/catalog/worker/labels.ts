@@ -77,10 +77,6 @@ export function itemTypeLabel(code: number | null): string | null {
   return ITEM_TYPES[code] ?? `Type ${code}`;
 }
 
-export function hasItemTypeLabel(code: number | null): boolean {
-  return code !== null && ITEM_TYPES[code] !== undefined;
-}
-
 export function schoolLabel(code: number | null): string | null {
   if (code === null) return null;
   return SCHOOLS[code] ?? `School ${code}`;

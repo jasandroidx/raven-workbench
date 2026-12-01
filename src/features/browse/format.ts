@@ -67,10 +67,6 @@ export function resrefFile(kind: Kind, resref: string): string {
   return `${resref}.${KIND_EXTENSION[kind]}`;
 }
 
-export function plural(count: number, singular: string, pluralForm?: string): string {
-  return `${count.toLocaleString('en-US')} ${count === 1 ? singular : (pluralForm ?? `${singular}s`)}`;
-}
-
 export function shortCount(count: number): string {
   if (count >= 1000) return `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   return String(count);

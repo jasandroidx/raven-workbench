@@ -176,8 +176,6 @@ export type ParsedPack = {
   rejected: { role: Role; line: number; reason: string }[];
 };
 
-const ICON_ROLES: Role[] = ['icon'];
-
 export function identifyRole(headers: string[]): Role | null {
   const set = new Set(headers.map((h) => h.trim().toLowerCase()).filter(Boolean));
   const matches = CONTRACTS.filter((contract) =>
@@ -191,10 +189,6 @@ export function identifyRole(headers: string[]): Role | null {
     );
   }
   return matches[0]?.role ?? null;
-}
-
-export function headerSizeFor(role: Role): number {
-  return CONTRACTS.find((c) => c.role === role)?.headerSize ?? 0;
 }
 
 type ParseOptions = {
@@ -489,5 +483,3 @@ function buildAnimation(resref: string, row: RawRow): AnimationRecord {
 export function baseName(file: string): string {
   return stripExtension(file.split(/[\\/]/).pop() ?? file);
 }
-
-export const ROLE_META = CONTRACTS.filter((c) => !ICON_ROLES.includes(c.role));
