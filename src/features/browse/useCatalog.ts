@@ -149,8 +149,6 @@ export function useCatalog(): CatalogHandle {
   const loadFiles = useCallback(async (files: File[], importPaths?: string[]): Promise<boolean> => {
     const client = clientRef.current;
     if (!client) return false;
-    // Launch work (restore or its import) must not overwrite a pick that starts now.
-    activity.current += 1;
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
@@ -178,6 +176,9 @@ export function useCatalog(): CatalogHandle {
       libraryRef.current = merged;
       setLibrary(merged);
       setAssetProgress(null);
+      // Only now is this pick certain to import: a pick that found nothing must not
+      // discard a launch import that already succeeded.
+      activity.current += 1;
       setImporting(true);
       setProgress(null);
       const payload = await Promise.all(

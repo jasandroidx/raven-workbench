@@ -174,13 +174,21 @@ fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// The cached database image for this pack, or an empty raw response on a miss. Empty is
 /// unambiguous: `save_catalog_cache` refuses to write an empty image.
 #[tauri::command]
-fn load_catalog_cache(
+async fn load_catalog_cache(
     app: AppHandle,
     pack_id: String,
     extractor_version: String,
 ) -> Result<Response, String> {
     let data_dir = app_data_dir(&app)?;
-    match catalog_cache::load(&data_dir, &pack_id, &extractor_version)? {
+    // A full-pack image is several megabytes; keep the read off the UI thread.
+    let load_id = pack_id.clone();
+    let load_version = extractor_version.clone();
+    let cached = tauri::async_runtime::spawn_blocking(move || {
+        catalog_cache::load(&data_dir, &load_id, &load_version)
+    })
+    .await
+    .map_err(|error| format!("cache task: {error}"))??;
+    match cached {
         Some(bytes) => {
             eprintln!(
                 "[ravenpack] catalog cache hit {pack_id}/{extractor_version} ({} bytes)",
@@ -198,10 +206,14 @@ fn load_catalog_cache(
 /// Write the worker's exported image. The bytes are the raw IPC body; the cache keys ride
 /// in headers so the image is not encoded into JSON a second time.
 #[tauri::command]
-fn save_catalog_cache(app: AppHandle, request: Request<'_>) -> Result<catalog_cache::CacheWrite, String> {
+async fn save_catalog_cache(
+    app: AppHandle,
+    request: Request<'_>,
+) -> Result<catalog_cache::CacheWrite, String> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("save_catalog_cache expects a raw body of database bytes".to_string());
     };
+    let bytes = bytes.clone();
     let header = |name: &str| {
         request
             .headers()
@@ -213,7 +225,13 @@ fn save_catalog_cache(app: AppHandle, request: Request<'_>) -> Result<catalog_ca
     let extractor_version = header("x-extractor-version")
         .ok_or_else(|| "missing x-extractor-version header".to_string())?;
     let data_dir = app_data_dir(&app)?;
-    let written = catalog_cache::save(&data_dir, &pack_id, &extractor_version, bytes)?;
+    let save_id = pack_id.clone();
+    let save_version = extractor_version.clone();
+    let written = tauri::async_runtime::spawn_blocking(move || {
+        catalog_cache::save(&data_dir, &save_id, &save_version, &bytes)
+    })
+    .await
+    .map_err(|error| format!("cache task: {error}"))??;
     eprintln!(
         "[ravenpack] cached catalog {pack_id}/{extractor_version} ({} bytes) at {}",
         written.bytes, written.path

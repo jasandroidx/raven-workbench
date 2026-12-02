@@ -79,7 +79,12 @@ export type WorkerRequest =
       manifestId?: string | null;
     }
   | { type: 'export' }
-  | { type: 'restore'; bytes: ArrayBuffer }
+  | {
+      type: 'restore';
+      bytes: ArrayBuffer;
+      /** When set, the worker refuses an image whose summary names another pack. */
+      expectManifestId?: string | null;
+    }
   | { type: 'query'; request: QueryRequest }
   | { type: 'record'; kind: Kind; resref: string };
 

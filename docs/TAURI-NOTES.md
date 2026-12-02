@@ -130,9 +130,9 @@ so a manifest cannot point the cache outside the app-data dir, and an empty imag
 refused so a failed export cannot erase a good cache.
 
 The cache is advisory. An image records the manifest `packId` it was imported from, and
-boot refuses one that names a different pack; a missing manifest, unreadable cache, stale
-schema or mismatched image all fall through to a normal import instead of failing the
-launch. A pick is only cached when its manifest sits beside the role files that were
+the worker refuses one that names a different pack before it becomes the loaded catalog; a
+missing manifest, unreadable cache, stale schema or mismatched image all fall through to a
+normal import instead of failing the launch. A pick is only cached when its manifest sits beside the role files that were
 actually imported, so a parent folder holding two packs cannot cache one under the
 other's key.
 

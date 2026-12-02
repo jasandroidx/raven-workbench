@@ -59,6 +59,10 @@ describe('catalog cache round trip', () => {
     // refused by the launch path instead of showing the wrong pack's rows.
     expect(cacheBelongsTo(restored.summary, MANIFEST)).toBe(true);
     expect(cacheBelongsTo(restored.summary, 'another-pack')).toBe(false);
+    // The worker refuses the image before swapping it in when the caller names another pack.
+    await expect(restorePack(image, 'another-pack')).rejects.toMatchObject({
+      code: 'stale-cache',
+    });
 
     // The rows and the full-text index survive the round trip, not just the summary.
     expect(restored.db.value('SELECT COUNT(*) FROM resource')).toBe(4);

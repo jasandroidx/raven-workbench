@@ -101,11 +101,14 @@ export class CatalogClient {
   }
 
   /** Reopen a cached database and return the summary it was imported with. */
-  restoreDatabase(bytes: ArrayBuffer): Promise<ImportSummary> {
+  restoreDatabase(
+    bytes: ArrayBuffer,
+    expectManifestId: string | null = null,
+  ): Promise<ImportSummary> {
     this.restoreWaiter?.reject(new Error('A newer restore replaced the previous one.'));
     const waiter = deferred<ImportSummary>();
     this.restoreWaiter = waiter;
-    this.send({ type: 'restore', bytes });
+    this.send({ type: 'restore', bytes, expectManifestId });
     return waiter.promise;
   }
 
@@ -207,6 +210,20 @@ export class CatalogClient {
       }
       case 'error': {
         const error = new Error(message.error.message);
+        // Route by the operation the worker names, not by whichever waiter happens to be
+        // pending: a failed export must not reject an unrelated record read.
+        if (message.op === 'export') {
+          const waiter = this.exportWaiter;
+          this.exportWaiter = null;
+          waiter?.reject(error);
+          return;
+        }
+        if (message.op === 'restore') {
+          const waiter = this.restoreWaiter;
+          this.restoreWaiter = null;
+          waiter?.reject(error);
+          return;
+        }
         if (message.queryId !== undefined) {
           const waiter = this.pending.get(message.queryId);
           this.pending.delete(message.queryId);
@@ -216,18 +233,6 @@ export class CatalogClient {
         if (this.recordWaiter) {
           const waiter = this.recordWaiter;
           this.recordWaiter = null;
-          waiter.reject(error);
-          return;
-        }
-        if (message.op === 'export' && this.exportWaiter) {
-          const waiter = this.exportWaiter;
-          this.exportWaiter = null;
-          waiter.reject(error);
-          return;
-        }
-        if (message.op === 'restore' && this.restoreWaiter) {
-          const waiter = this.restoreWaiter;
-          this.restoreWaiter = null;
           waiter.reject(error);
           return;
         }

@@ -61,10 +61,10 @@ export async function restoreDesktopCatalog(
     }
     if (cached) {
       try {
-        const restored = await client.restoreDatabase(cached);
-        if (cacheBelongsTo(restored, manifest.packId)) {
-          return options.isCurrent() ? restored : null;
-        }
+        // The worker refuses an image whose summary names another pack before swapping it
+        // in, so a mismatch here is a stale-cache rejection, never a wrong catalog.
+        const restored = await client.restoreDatabase(cached, manifest.packId);
+        return options.isCurrent() ? restored : null;
       } catch {
         // Stale schema, truncated file, or no summary: import below rewrites it.
       }

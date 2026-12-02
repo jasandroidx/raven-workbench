@@ -62,7 +62,7 @@ async function handle(request: WorkerRequest): Promise<void> {
         handleExport();
         break;
       case 'restore':
-        await handleRestore(request.bytes);
+        await handleRestore(request.bytes, request.expectManifestId ?? null);
         break;
       case 'query':
         handleQuery(request.request);
@@ -134,8 +134,11 @@ function handleExport(): void {
 
 /** Swap in a cached database. The swap is last, like import: a bad cache never closes a
  * catalog that is already answering queries. */
-async function handleRestore(bytes: ArrayBuffer): Promise<void> {
-  const restored = await restorePack(new Uint8Array(bytes));
+async function handleRestore(
+  bytes: ArrayBuffer,
+  expectManifestId: string | null,
+): Promise<void> {
+  const restored = await restorePack(new Uint8Array(bytes), expectManifestId);
   const previous = db;
   db = restored.db;
   imported = true;

@@ -13,7 +13,11 @@ import { openDatabaseFromBytes, type SqlDb } from './sqlite';
 
 export type RestoredCatalog = { db: SqlDb; summary: ImportSummary };
 
-export async function restorePack(bytes: Uint8Array): Promise<RestoredCatalog> {
+export async function restorePack(
+  bytes: Uint8Array,
+  /** The manifest id the caller asked for; a mismatch is refused before any swap. */
+  expectManifestId: string | null = null,
+): Promise<RestoredCatalog> {
   const db = await openDatabaseFromBytes(bytes);
   try {
     let row: { schema_version: number; json: string } | undefined;
@@ -59,6 +63,13 @@ export async function restorePack(bytes: Uint8Array): Promise<RestoredCatalog> {
     }
     if (!summary?.pack?.id) {
       throw new CatalogError('stale-cache', 'The cached catalog summary has no pack.');
+    }
+    if (expectManifestId && summary.pack.manifestId !== expectManifestId) {
+      throw new CatalogError(
+        'stale-cache',
+        'The cached catalog belongs to another pack.',
+        `expected ${expectManifestId}, image names ${summary.pack.manifestId ?? 'none'}`,
+      );
     }
     return { db, summary };
   } catch (error) {
