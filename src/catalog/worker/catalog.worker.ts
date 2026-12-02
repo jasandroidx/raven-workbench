@@ -26,6 +26,7 @@ import {
   rowsSql,
   type Predicate,
 } from './query';
+import { restorePack } from './restore';
 import { analyzeQuery, longestToken } from './search';
 import { openDatabase, type SqlDb } from './sqlite';
 
@@ -33,8 +34,10 @@ let db: SqlDb | null = null;
 let imported = false;
 let triReady = false;
 
-const post = (message: WorkerResponse): void => {
-  (globalThis as unknown as { postMessage: (m: WorkerResponse) => void }).postMessage(message);
+const post = (message: WorkerResponse, transfer: Transferable[] = []): void => {
+  (globalThis as unknown as {
+    postMessage: (m: WorkerResponse, t?: Transferable[]) => void;
+  }).postMessage(message, transfer);
 };
 
 const scope = globalThis as unknown as {
@@ -49,7 +52,13 @@ async function handle(request: WorkerRequest): Promise<void> {
   try {
     switch (request.type) {
       case 'import':
-        await handleImport(request.files);
+        await handleImport(request.files, request.extractorVersion ?? null);
+        break;
+      case 'export':
+        handleExport();
+        break;
+      case 'restore':
+        await handleRestore(request.bytes);
         break;
       case 'query':
         handleQuery(request.request);
@@ -66,21 +75,31 @@ async function handle(request: WorkerRequest): Promise<void> {
       post({ type: 'failed', error: workerError });
     } else if (request.type === 'query') {
       post({ type: 'error', queryId: request.request.queryId, error: workerError });
+    } else if (request.type === 'export' || request.type === 'restore') {
+      post({ type: 'error', op: request.type, error: workerError });
     } else {
       post({ type: 'error', error: workerError });
     }
   }
 }
 
-async function handleImport(files: ImportFile[]): Promise<void> {
+async function handleImport(
+  files: ImportFile[],
+  extractorVersion: string | null,
+): Promise<void> {
   // Build the new catalog beside the loaded one. Closing the old database first meant a
   // failed re-pick destroyed a working catalog; the swap is now the last step and needs no
   // rollback, and queries keep answering from the old catalog while this one imports.
   const database = await openDatabase();
   try {
-    const summary = await importPack(database, files, (phase, done, total) => {
-      post({ type: 'progress', phase, done, total });
-    });
+    const summary = await importPack(
+      database,
+      files,
+      (phase, done, total) => {
+        post({ type: 'progress', phase, done, total });
+      },
+      extractorVersion,
+    );
     const previous = db;
     db = database;
     imported = true;
@@ -91,6 +110,32 @@ async function handleImport(files: ImportFile[]): Promise<void> {
     database.close();
     throw error;
   }
+}
+
+/**
+ * Snapshot the loaded catalog for the shell's cache. The bytes are transferred, not copied
+ * into the worker's reply heap, because the app writes the same buffer it gets here.
+ */
+function handleExport(): void {
+  const database = requireDb();
+  const bytes = database.exportBytes();
+  const buffer =
+    bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? (bytes.buffer as ArrayBuffer)
+      : (bytes.slice().buffer as ArrayBuffer);
+  post({ type: 'exported', bytes: buffer }, [buffer]);
+}
+
+/** Swap in a cached database. The swap is last, like import: a bad cache never closes a
+ * catalog that is already answering queries. */
+async function handleRestore(bytes: ArrayBuffer): Promise<void> {
+  const restored = await restorePack(new Uint8Array(bytes));
+  const previous = db;
+  db = restored.db;
+  imported = true;
+  triReady = true;
+  previous?.close();
+  post({ type: 'restored', summary: restored.summary });
 }
 
 function requireDb(): SqlDb {

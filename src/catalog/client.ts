@@ -26,17 +26,34 @@ export type RecordResponse = {
   icon: RecordIcon | null;
 };
 
-type Deferred<T> = {
+type Pending<T> = {
   resolve: (value: T) => void;
   reject: (error: Error) => void;
 };
 
+type Deferred<T> = Pending<T> & { promise: Promise<T> };
+
+function deferred<T>(): Deferred<T> {
+  const waiter: Deferred<T> = {
+    promise: Promise.resolve() as Promise<T>,
+    resolve: () => undefined,
+    reject: () => undefined,
+  };
+  waiter.promise = new Promise<T>((resolve, reject) => {
+    waiter.resolve = resolve;
+    waiter.reject = reject;
+  });
+  return waiter;
+}
+
 export class CatalogClient {
   private worker: Worker;
   private nextQueryId = 1;
-  private pending = new Map<number, Deferred<QueryResponse>>();
+  private pending = new Map<number, Pending<QueryResponse>>();
   private importWaiter: Deferred<ImportSummary> | null = null;
   private recordWaiter: Deferred<RecordResponse> | null = null;
+  private exportWaiter: Deferred<Uint8Array> | null = null;
+  private restoreWaiter: Deferred<ImportSummary> | null = null;
 
   onProgress: ((progress: ImportProgress) => void) | null = null;
   onError: ((error: Error) => void) | null = null;
@@ -53,21 +70,35 @@ export class CatalogClient {
     };
   }
 
-  import(files: ImportFile[]): Promise<ImportSummary> {
+  import(files: ImportFile[], extractorVersion: string | null = null): Promise<ImportSummary> {
     if (this.importWaiter) {
       this.importWaiter.reject(new Error('A new import replaced the previous one.'));
     }
-    const waiter: Deferred<ImportSummary> = {
-      resolve: () => undefined,
-      reject: () => undefined,
-    };
-    const promise = new Promise<ImportSummary>((resolve, reject) => {
-      waiter.resolve = resolve;
-      waiter.reject = reject;
-    });
+    const waiter = deferred<ImportSummary>();
     this.importWaiter = waiter;
-    this.send({ type: 'import', files });
-    return promise;
+    this.send({ type: 'import', files, extractorVersion });
+    return waiter.promise;
+  }
+
+  /**
+   * The loaded catalog as a SQLite file image. The caller owns the bytes: they are copied
+   * out of the worker and can be written to the shell's cache.
+   */
+  exportDatabase(): Promise<Uint8Array> {
+    this.exportWaiter?.reject(new Error('A newer export replaced the previous one.'));
+    const waiter = deferred<Uint8Array>();
+    this.exportWaiter = waiter;
+    this.send({ type: 'export' });
+    return waiter.promise;
+  }
+
+  /** Reopen a cached database and return the summary it was imported with. */
+  restoreDatabase(bytes: ArrayBuffer): Promise<ImportSummary> {
+    this.restoreWaiter?.reject(new Error('A newer restore replaced the previous one.'));
+    const waiter = deferred<ImportSummary>();
+    this.restoreWaiter = waiter;
+    this.send({ type: 'restore', bytes });
+    return waiter.promise;
   }
 
   query(request: Omit<QueryRequest, 'queryId'>): Promise<QueryResponse> {
@@ -81,17 +112,10 @@ export class CatalogClient {
 
   record(kind: Kind, resref: string): Promise<RecordResponse> {
     if (this.recordWaiter) this.recordWaiter.reject(new Error('superseded'));
-    const waiter: Deferred<RecordResponse> = {
-      resolve: () => undefined,
-      reject: () => undefined,
-    };
-    const promise = new Promise<RecordResponse>((resolve, reject) => {
-      waiter.resolve = resolve;
-      waiter.reject = reject;
-    });
+    const waiter = deferred<RecordResponse>();
     this.recordWaiter = waiter;
     this.send({ type: 'record', kind, resref });
-    return promise;
+    return waiter.promise;
   }
 
   destroy(): void {
@@ -100,12 +124,21 @@ export class CatalogClient {
       waiter.reject(new Error('The catalog client was destroyed.'));
     }
     this.pending.clear();
+    this.exportWaiter?.reject(new Error('The catalog client was destroyed.'));
+    this.restoreWaiter?.reject(new Error('The catalog client was destroyed.'));
+    this.exportWaiter = null;
+    this.restoreWaiter = null;
   }
 
   private send(request: WorkerRequest): void {
     if (request.type === 'import') {
       const transfers = request.files.map((file) => file.bytes);
       this.worker.postMessage(request, transfers);
+      return;
+    }
+    if (request.type === 'restore') {
+      // The cached image is used once; hand it over rather than structured-cloning it.
+      this.worker.postMessage(request, [request.bytes]);
       return;
     }
     this.worker.postMessage(request);
@@ -119,6 +152,18 @@ export class CatalogClient {
       case 'imported': {
         const waiter = this.importWaiter;
         this.importWaiter = null;
+        waiter?.resolve(message.summary);
+        return;
+      }
+      case 'exported': {
+        const waiter = this.exportWaiter;
+        this.exportWaiter = null;
+        waiter?.resolve(new Uint8Array(message.bytes));
+        return;
+      }
+      case 'restored': {
+        const waiter = this.restoreWaiter;
+        this.restoreWaiter = null;
         waiter?.resolve(message.summary);
         return;
       }
@@ -157,6 +202,18 @@ export class CatalogClient {
         if (this.recordWaiter) {
           const waiter = this.recordWaiter;
           this.recordWaiter = null;
+          waiter.reject(error);
+          return;
+        }
+        if (message.op === 'export' && this.exportWaiter) {
+          const waiter = this.exportWaiter;
+          this.exportWaiter = null;
+          waiter.reject(error);
+          return;
+        }
+        if (message.op === 'restore' && this.restoreWaiter) {
+          const waiter = this.restoreWaiter;
+          this.restoreWaiter = null;
           waiter.reject(error);
           return;
         }

@@ -32,7 +32,7 @@ export type PackValidation = {
 
 export type PackStatus = { root: string | null; validation: PackValidation | null };
 
-type PackFileBytes = { name: string; bytes: number[] };
+export type PackFileBytes = { name: string; bytes: number[] };
 
 /** Open the native folder picker. An invalid folder is returned with its problems. */
 export async function choosePackFolder(): Promise<PackValidation> {
@@ -48,6 +48,18 @@ export async function validatePackFolder(path: string): Promise<PackValidation> 
   return invoke<PackValidation>('validate_pack_folder', { path });
 }
 
+/** The validated pack's role CSVs (plus the icon manifest), with pack-relative names. */
+export async function loadPackFileBytes(): Promise<PackFileBytes[]> {
+  return invoke<PackFileBytes[]>('load_pack_files');
+}
+
+/** The pack's own identity for the catalog cache: packId and extractorVersion. */
+export async function readPackManifest(): Promise<PackManifest> {
+  const bytes = await invoke<number[]>('read_pack_file', { ref: 'manifest.json' });
+  const text = new TextDecoder().decode(new Uint8Array(bytes));
+  return JSON.parse(text) as PackManifest;
+}
+
 export class TauriPackSource implements AssetSource {
   readonly kind = 'local' as const;
   readonly id: string;
@@ -57,17 +69,8 @@ export class TauriPackSource implements AssetSource {
     this.id = root;
   }
 
-  /**
-   * TODO(slice, persistence): the DB export/restore half of the vertical slice needs the
-   * catalog lane's `db.exportBytes(): Uint8Array` and
-   * `openDatabaseFromBytes(bytes): Promise<SqlDb>` in `src/catalog/worker/sqlite.ts`
-   * (see docs/PACK-CONTRACT.md, "App side"). They are not in this branch's base commit,
-   * so this source stops at the pack bytes. When they land: after the worker import,
-   * write the export to the app-data dir under `<packId>/<extractorVersion>.sqlite` with a
-   * temp file + rename, and restore it before the first query.
-   */
-  async loadPack(): Promise<File[]> {
-    const files = await invoke<PackFileBytes[]>('load_pack_files');
+    async loadPack(): Promise<File[]> {
+    const files = await loadPackFileBytes();
     return files.map(
       (file) => new File([new Uint8Array(file.bytes)], file.name, { type: 'text/csv' }),
     );

@@ -62,8 +62,22 @@ export type QueryResponse = {
 
 export type ImportFile = { name: string; bytes: ArrayBuffer };
 
+/**
+ * The two cache operations travel over the same worker channel as imports and queries: the
+ * database never leaves the worker except as `export`ed bytes, and those bytes re-enter it
+ * only through `restore`.
+ */
+export type WorkerCacheOp = 'export' | 'restore';
+
 export type WorkerRequest =
-  | { type: 'import'; files: ImportFile[] }
+  | {
+      type: 'import';
+      files: ImportFile[];
+      /** The pack's own extractorVersion when the caller read `manifest.json`. */
+      extractorVersion?: string | null;
+    }
+  | { type: 'export' }
+  | { type: 'restore'; bytes: ArrayBuffer }
   | { type: 'query'; request: QueryRequest }
   | { type: 'record'; kind: Kind; resref: string };
 
@@ -75,7 +89,9 @@ export type WorkerErrorCode =
   | 'row-rejected'
   | 'sqlite'
   | 'not-imported'
-  | 'bad-request';
+  | 'bad-request'
+  /** The cached database was built by another schema; import must run again. */
+  | 'stale-cache';
 
 export type WorkerError = {
   code: WorkerErrorCode;
@@ -140,13 +156,15 @@ export type ImportSummary = {
 export type WorkerResponse =
   | { type: 'progress'; phase: 'parsing' | 'hashing' | 'inserting' | 'indexing'; done: number; total: number }
   | { type: 'imported'; summary: ImportSummary }
+  | { type: 'exported'; bytes: ArrayBuffer }
+  | { type: 'restored'; summary: ImportSummary }
   | { type: 'failed'; error: WorkerError }
   | { type: 'rows'; response: QueryResponse }
   | {
       type: 'record';
       record: { resource: Record<string, unknown>; nameCount: number; icon: RecordIcon | null };
     }
-  | { type: 'error'; queryId?: number; error: WorkerError };
+  | { type: 'error'; queryId?: number; op?: WorkerCacheOp; error: WorkerError };
 
 /** One icon-manifest row, as the inspector and the plate need it. */
 export type RecordIcon = {

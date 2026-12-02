@@ -60,6 +60,8 @@ export async function importPack(
   db: SqlDb,
   files: ImportFile[],
   onProgress: ImportProgress,
+  /** The pack manifest's extractorVersion, when the caller read one. */
+  extractorVersion: string | null = null,
 ): Promise<ImportSummary> {
   const started = performance.now();
 
@@ -103,7 +105,7 @@ export async function importPack(
       identity.id,
       identity.game,
       identity.label,
-      null,
+      extractorVersion,
       SCHEMA_VERSION,
       digest,
       importedAt,
@@ -169,7 +171,7 @@ export async function importPack(
     schemaVersion: SCHEMA_VERSION,
     inputDigest: digest,
     importedAt,
-    extractorVersion: null,
+    extractorVersion,
     files: parsed.files.map((file) => ({
       role: file.role,
       fileName: file.fileName,

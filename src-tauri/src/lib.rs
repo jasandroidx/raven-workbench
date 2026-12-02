@@ -4,6 +4,7 @@
 //! The catalog stays in the webview's worker. Nothing here parses records or owns art; the
 //! shell only hands the UI bytes and a validated root.
 
+mod catalog_cache;
 mod pack_path;
 mod protocol;
 mod settings;
@@ -13,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 
 use serde::Serialize;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -163,6 +165,62 @@ fn smoke_report(report: serde_json::Value) {
     eprintln!("[ravenpack-smoke] {report}");
 }
 
+fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|error| format!("app data dir: {error}"))
+}
+
+/// The cached database image for this pack, or an empty raw response on a miss. Empty is
+/// unambiguous: `save_catalog_cache` refuses to write an empty image.
+#[tauri::command]
+fn load_catalog_cache(
+    app: AppHandle,
+    pack_id: String,
+    extractor_version: String,
+) -> Result<Response, String> {
+    let data_dir = app_data_dir(&app)?;
+    match catalog_cache::load(&data_dir, &pack_id, &extractor_version)? {
+        Some(bytes) => {
+            eprintln!(
+                "[ravenpack] catalog cache hit {pack_id}/{extractor_version} ({} bytes)",
+                bytes.len()
+            );
+            Ok(Response::new(bytes))
+        }
+        None => {
+            eprintln!("[ravenpack] catalog cache miss {pack_id}/{extractor_version}");
+            Ok(Response::new(Vec::new()))
+        }
+    }
+}
+
+/// Write the worker's exported image. The bytes are the raw IPC body; the cache keys ride
+/// in headers so the image is not encoded into JSON a second time.
+#[tauri::command]
+fn save_catalog_cache(app: AppHandle, request: Request<'_>) -> Result<catalog_cache::CacheWrite, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("save_catalog_cache expects a raw body of database bytes".to_string());
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let pack_id = header("x-pack-id").ok_or_else(|| "missing x-pack-id header".to_string())?;
+    let extractor_version = header("x-extractor-version")
+        .ok_or_else(|| "missing x-extractor-version header".to_string())?;
+    let data_dir = app_data_dir(&app)?;
+    let written = catalog_cache::save(&data_dir, &pack_id, &extractor_version, bytes)?;
+    eprintln!(
+        "[ravenpack] cached catalog {pack_id}/{extractor_version} ({} bytes) at {}",
+        written.bytes, written.path
+    );
+    Ok(written)
+}
+
 pub fn run() {
     let context = tauri::generate_context!();
 
@@ -240,6 +298,8 @@ pub fn run() {
             load_pack_files,
             read_pack_file,
             stat_pack_file,
+            load_catalog_cache,
+            save_catalog_cache,
             smoke_report
         ])
         .build(context)

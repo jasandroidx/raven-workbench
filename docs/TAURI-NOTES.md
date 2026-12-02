@@ -116,14 +116,29 @@ Not verified, and not claimed: the app window was never seen by a human on the X
 the run is headless under Xvfb, and there is no screenshot. No click-through of Browse or
 Bench happened, because this lane does not own `src/features/**`.
 
-## Still missing from the vertical slice
+## Catalog cache
 
-The DB export/restore step needs `db.exportBytes()` and `openDatabaseFromBytes(bytes)` in
-`src/catalog/worker/sqlite.ts`, which belong to the catalog lane. `TauriPackSource` carries
-a narrow TODO with the exact signatures and the intended cache path
-(`<packId>/<extractorVersion>.sqlite`, temp file + rename). Until then the slice is:
-folder → validated → `File[]` → (worker import, unchanged) whereas the art half
-(`ravenpack://` icon + atlas frame + traversal refusal) is done.
+The slice now persists the catalog. On launch the webview asks `pack_status`, reads the
+remembered pack's `manifest.json`, and requests
+`<app-data>/catalog/<packId>/<extractorVersion>.sqlite` through `load_catalog_cache` (a raw
+`tauri::ipc::Response`). A hit is reopened by the worker's `restore` message, which returns
+the `import_summary` stored in the same database; queries wait on that restore. A miss
+imports the pack, exports the database (`export`), and sends the bytes to
+`save_catalog_cache` as a raw IPC body with the keys in headers; the shell writes a temp
+file, fsyncs, and renames it into place. Both keys are validated as plain path segments,
+so a manifest cannot point the cache outside the app-data dir, and an empty image is
+refused so a failed export cannot erase a good cache.
+
+Evidence: `catalog_cache` unit tests (round trip, replace, key escape, empty image),
+`src/catalog/worker/__tests__/cache.test.ts` (export → restore keeps rows, FTS and the
+summary; stale and non-SQLite images are refused), and a logged real launch. First run:
+`catalog cache miss` then `cached catalog … (253952 bytes)`, window showing the fixture's
+`1 creatures` / Ankheg row. Restart: `catalog cache hit … (253952 bytes)`, no write, the
+same cached file's mtime, and the same row restored without a re-import.
+
+The art half (`ravenpack://` icon + atlas frame + traversal refusal) was already done; the
+UI's icon lookup still speaks `File` handles, so a restored catalog shows records while
+icons stay on the browser pick path until the two are joined.
 
 ## Building the installers (build host)
 
