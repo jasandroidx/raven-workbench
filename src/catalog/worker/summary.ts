@@ -12,6 +12,7 @@ export type SummaryInput = {
   inputDigest: string;
   importedAt: string;
   extractorVersion: string | null;
+  manifestId: string | null;
   files: {
     role: Role;
     fileName: string;
@@ -142,6 +143,7 @@ export function buildSummary(input: SummaryInput): ImportSummary {
       inputDigest: input.inputDigest,
       importedAt: input.importedAt,
       extractorVersion: input.extractorVersion,
+      manifestId: input.manifestId,
     },
     files: input.files,
     counts,

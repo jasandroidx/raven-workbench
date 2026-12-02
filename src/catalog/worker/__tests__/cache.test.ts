@@ -6,11 +6,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { cacheBelongsTo } from '@/features/browse/catalogBoot';
 import { importPack } from '../import';
 import { restorePack } from '../restore';
 import { openDatabase } from '../sqlite';
 
 const PACK = join(process.cwd(), 'src-tauri/fixtures/pack');
+const MANIFEST = 'd55bf9a2350070dc5606fca34c1f3acbd66b938c259ace4b4b3c86463eb3a70f';
 const ROLES = ['creatures.csv', 'items.csv', 'spells.csv', 'animations.csv', 'icons/manifest.csv'];
 
 function fixture(name: string) {
@@ -26,7 +28,13 @@ function fixture(name: string) {
 
 async function importedFixture() {
   const db = await openDatabase();
-  const summary = await importPack(db, ROLES.map(fixture), () => undefined, '0.0.0-fixture');
+  const summary = await importPack(
+    db,
+    ROLES.map(fixture),
+    () => undefined,
+    '0.0.0-fixture',
+    MANIFEST,
+  );
   return { db, summary };
 }
 
@@ -35,6 +43,7 @@ describe('catalog cache round trip', () => {
     const { db, summary } = await importedFixture();
     expect(summary.counts).toEqual({ creature: 1, item: 1, spell: 1, animation: 1 });
     expect(summary.pack.extractorVersion).toBe('0.0.0-fixture');
+    expect(summary.pack.manifestId).toBe(MANIFEST);
 
     const image = db.exportBytes();
     db.close();
@@ -46,6 +55,10 @@ describe('catalog cache round trip', () => {
     expect(restored.summary.pack.inputDigest).toBe(summary.pack.inputDigest);
     expect(restored.summary.pack.extractorVersion).toBe('0.0.0-fixture');
     expect(restored.summary.icons).toEqual(summary.icons);
+    // The image names the manifest it came from, so a cache restored under another key is
+    // refused by the launch path instead of showing the wrong pack's rows.
+    expect(cacheBelongsTo(restored.summary, MANIFEST)).toBe(true);
+    expect(cacheBelongsTo(restored.summary, 'another-pack')).toBe(false);
 
     // The rows and the full-text index survive the round trip, not just the summary.
     expect(restored.db.value('SELECT COUNT(*) FROM resource')).toBe(4);

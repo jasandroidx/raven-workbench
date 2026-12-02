@@ -18,6 +18,7 @@ import type {
   PackManifest,
   PackRecordRef,
 } from '../types';
+import { parsePackManifest } from './manifest';
 import { packUrl } from './ravenpack';
 
 export type PackRoleHit = { role: string; file: string; columns: number };
@@ -57,7 +58,7 @@ export async function loadPackFileBytes(): Promise<PackFileBytes[]> {
 export async function readPackManifest(): Promise<PackManifest> {
   const bytes = await invoke<number[]>('read_pack_file', { ref: 'manifest.json' });
   const text = new TextDecoder().decode(new Uint8Array(bytes));
-  return JSON.parse(text) as PackManifest;
+  return parsePackManifest(text);
 }
 
 export class TauriPackSource implements AssetSource {

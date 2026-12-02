@@ -129,12 +129,28 @@ file, fsyncs, and renames it into place. Both keys are validated as plain path s
 so a manifest cannot point the cache outside the app-data dir, and an empty image is
 refused so a failed export cannot erase a good cache.
 
+The cache is advisory. An image records the manifest `packId` it was imported from, and
+boot refuses one that names a different pack; a missing manifest, unreadable cache, stale
+schema or mismatched image all fall through to a normal import instead of failing the
+launch. A pick is only cached when its manifest sits beside the role files that were
+actually imported, so a parent folder holding two packs cannot cache one under the
+other's key.
+
+The remembered root still comes from `settings.json` or `RAVENPACK_PACK_ROOT`; the browser
+folder input does not write it, so a desktop launch with no remembered root stays empty
+until the native picker is wired into the UI. Art is not restored either: the UI looks up
+icons by `File` handle, so a restored catalog shows records while plates stay empty until
+the Tauri asset source is joined to that path.
+
 Evidence: `catalog_cache` unit tests (round trip, replace, key escape, empty image),
 `src/catalog/worker/__tests__/cache.test.ts` (export → restore keeps rows, FTS and the
 summary; stale and non-SQLite images are refused), and a logged real launch. First run:
 `catalog cache miss` then `cached catalog … (253952 bytes)`, window showing the fixture's
 `1 creatures` / Ankheg row. Restart: `catalog cache hit … (253952 bytes)`, no write, the
-same cached file's mtime, and the same row restored without a re-import.
+same cached file's mtime, and the same row restored without a re-import. The binding was
+observed too: after a hot reload of the new code, the old image (no manifest id) was a hit
+that boot refused, re-imported once and rewrote the cache; the next restart hit and wrote
+nothing again.
 
 The art half (`ravenpack://` icon + atlas frame + traversal refusal) was already done; the
 UI's icon lookup still speaks `File` handles, so a restored catalog shows records while

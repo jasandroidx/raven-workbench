@@ -52,7 +52,11 @@ async function handle(request: WorkerRequest): Promise<void> {
   try {
     switch (request.type) {
       case 'import':
-        await handleImport(request.files, request.extractorVersion ?? null);
+        await handleImport(
+          request.files,
+          request.extractorVersion ?? null,
+          request.manifestId ?? null,
+        );
         break;
       case 'export':
         handleExport();
@@ -86,6 +90,7 @@ async function handle(request: WorkerRequest): Promise<void> {
 async function handleImport(
   files: ImportFile[],
   extractorVersion: string | null,
+  manifestId: string | null,
 ): Promise<void> {
   // Build the new catalog beside the loaded one. Closing the old database first meant a
   // failed re-pick destroyed a working catalog; the swap is now the last step and needs no
@@ -99,6 +104,7 @@ async function handleImport(
         post({ type: 'progress', phase, done, total });
       },
       extractorVersion,
+      manifestId,
     );
     const previous = db;
     db = database;

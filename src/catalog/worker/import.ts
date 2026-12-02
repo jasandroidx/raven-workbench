@@ -62,6 +62,8 @@ export async function importPack(
   onProgress: ImportProgress,
   /** The pack manifest's extractorVersion, when the caller read one. */
   extractorVersion: string | null = null,
+  /** The manifest's stable packId, so a restored image can prove which pack it holds. */
+  manifestId: string | null = null,
 ): Promise<ImportSummary> {
   const started = performance.now();
 
@@ -172,6 +174,7 @@ export async function importPack(
     inputDigest: digest,
     importedAt,
     extractorVersion,
+    manifestId,
     files: parsed.files.map((file) => ({
       role: file.role,
       fileName: file.fileName,

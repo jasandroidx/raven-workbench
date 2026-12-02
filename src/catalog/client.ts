@@ -66,17 +66,25 @@ export class CatalogClient {
       this.receive(event.data);
     };
     this.worker.onerror = (event) => {
-      this.onError?.(new Error(event.message || 'The catalog worker crashed.'));
+      const error = new Error(event.message || 'The catalog worker crashed.');
+      // A dead worker will never answer; failing every waiter is what keeps the launch
+      // gate and the UI from waiting forever.
+      this.failAll(error);
+      this.onError?.(error);
     };
   }
 
-  import(files: ImportFile[], extractorVersion: string | null = null): Promise<ImportSummary> {
+  import(
+    files: ImportFile[],
+    extractorVersion: string | null = null,
+    manifestId: string | null = null,
+  ): Promise<ImportSummary> {
     if (this.importWaiter) {
       this.importWaiter.reject(new Error('A new import replaced the previous one.'));
     }
     const waiter = deferred<ImportSummary>();
     this.importWaiter = waiter;
-    this.send({ type: 'import', files, extractorVersion });
+    this.send({ type: 'import', files, extractorVersion, manifestId });
     return waiter.promise;
   }
 
@@ -120,13 +128,19 @@ export class CatalogClient {
 
   destroy(): void {
     this.worker.terminate();
-    for (const waiter of this.pending.values()) {
-      waiter.reject(new Error('The catalog client was destroyed.'));
-    }
+    this.failAll(new Error('The catalog client was destroyed.'));
+  }
+
+  private failAll(error: Error): void {
+    for (const waiter of this.pending.values()) waiter.reject(error);
     this.pending.clear();
-    this.exportWaiter?.reject(new Error('The catalog client was destroyed.'));
-    this.restoreWaiter?.reject(new Error('The catalog client was destroyed.'));
+    this.importWaiter?.reject(error);
+    this.importWaiter = null;
+    this.recordWaiter?.reject(error);
+    this.recordWaiter = null;
+    this.exportWaiter?.reject(error);
     this.exportWaiter = null;
+    this.restoreWaiter?.reject(error);
     this.restoreWaiter = null;
   }
 

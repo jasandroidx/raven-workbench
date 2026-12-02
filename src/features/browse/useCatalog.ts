@@ -9,9 +9,9 @@ import {
   withMap,
   type AssetLibrary,
 } from '@/catalog/assets';
-import { basename, pathOfFile } from '@/catalog/discover';
+import { pathOfFile } from '@/catalog/discover';
 import { installPerf } from '@/catalog/perf';
-import { isTauriRuntime } from '@/platform/tauri/runtime';
+import { cacheCatalog, readPickManifest, restoreDesktopCatalog } from './catalogBoot';
 import type {
   ImportSummary,
   Kind,
@@ -87,6 +87,8 @@ export function useCatalog(): CatalogHandle {
   const ready = useRef<Promise<void> | null>(null);
   const resolveReady = useRef<() => void>(() => {});
   const bootGeneration = useRef(0);
+  /** Incremented by every pack pick, so launch work knows it has been superseded. */
+  const activity = useRef(0);
   if (ready.current === null) {
     ready.current = new Promise<void>((resolve) => {
       resolveReady.current = resolve;
@@ -111,13 +113,27 @@ export function useCatalog(): CatalogHandle {
     client.onError = (error) => setImportError(error.message);
     installPerf(client);
     const generation = ++bootGeneration.current;
+    const bootActivity = activity.current;
     let cancelled = false;
+    const current = () => !cancelled && activity.current === bootActivity;
     void (async () => {
       try {
-        const restored = await restoreDesktopCatalog(client);
-        if (!cancelled && restored) setSummary(restored);
+        const restored = await restoreDesktopCatalog(client, {
+          onImportStart: () => {
+            if (cancelled) return;
+            setImporting(true);
+            setProgress(null);
+          },
+          onImportEnd: () => {
+            if (!current()) return; // a pick owns the import state now
+            setImporting(false);
+            setProgress(null);
+          },
+          isCurrent: current,
+        });
+        if (current() && restored) setSummary(restored);
       } catch (error) {
-        if (!cancelled) setImportError(error instanceof Error ? error.message : String(error));
+        if (current()) setImportError(error instanceof Error ? error.message : String(error));
       } finally {
         // StrictMode runs this effect twice; only the live run may open the gate.
         if (generation === bootGeneration.current) resolveReady.current();
@@ -133,6 +149,8 @@ export function useCatalog(): CatalogHandle {
   const loadFiles = useCallback(async (files: File[], importPaths?: string[]): Promise<boolean> => {
     const client = clientRef.current;
     if (!client) return false;
+    // Launch work (restore or its import) must not overwrite a pick that starts now.
+    activity.current += 1;
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
@@ -168,8 +186,12 @@ export function useCatalog(): CatalogHandle {
           bytes: await file.arrayBuffer(),
         })),
       );
-      const manifest = await readPickManifest(files);
-      const next = await client.import(payload, manifest?.extractorVersion ?? null);
+      const manifest = await readPickManifest(files, importPaths);
+      const next = await client.import(
+        payload,
+        manifest?.extractorVersion ?? null,
+        manifest?.packId ?? null,
+      );
       setSummary(next);
       // A desktop import is the expensive part; cache its database so a restart restores.
       if (manifest) void cacheCatalog(client, manifest);
@@ -273,110 +295,6 @@ function iconPathKey(path: string): string {
 
 function assetInputs(files: File[]): { path: string; file: File }[] {
   return files.map((file) => ({ path: pathOfFile(file), file }));
-}
-
-type PickManifest = { packId: string; extractorVersion: string };
-
-/**
- * The desktop launch path. The shell remembers a validated pack; if its cache is there,
- * restore it before any query runs. Otherwise import that pack once and write the cache,
- * so the next launch is a restore. A browser has no shell state and returns immediately.
- */
-async function restoreDesktopCatalog(client: CatalogClient): Promise<ImportSummary | null> {
-  if (!isTauriRuntime()) return null;
-  const [{ readCachedCatalog, writeCachedCatalog }, { loadPackFileBytes, packStatus, readPackManifest }] =
-    await Promise.all([
-      import('@/platform/tauri/catalogCache'),
-      import('@/platform/tauri/source'),
-    ]);
-  const status = await packStatus();
-  if (!status.root || !status.validation?.ok) return null;
-  const manifest = await readPackManifest();
-  const version = manifest.extractorVersion?.trim() || 'unknown';
-  const cached = await readCachedCatalog(manifest.packId, version);
-  if (cached) {
-    try {
-      return await client.restoreDatabase(cached);
-    } catch {
-      // A stale schema or a truncated image is a miss: the import below rewrites it.
-    }
-  }
-  const files = await loadPackFileBytes();
-  const payload = files.map((file) => ({
-    name: file.name,
-    bytes: new Uint8Array(file.bytes).buffer as ArrayBuffer,
-  }));
-  const summary = await client.import(payload, manifest.extractorVersion ?? null);
-  await writeCache(
-    client,
-    { packId: manifest.packId, extractorVersion: version },
-    writeCachedCatalog,
-  );
-  return summary;
-}
-
-/** Export the loaded catalog and hand it to the shell. Never turns into a load error. */
-async function writeCache(
-  client: CatalogClient,
-  manifest: PickManifest,
-  write: (packId: string, version: string, bytes: Uint8Array) => Promise<unknown>,
-): Promise<void> {
-  const version = manifest.extractorVersion.trim() || 'unknown';
-  try {
-    const bytes = await client.exportDatabase();
-    await write(manifest.packId, version, bytes);
-  } catch {
-    // Best effort: a failed cache write only costs the next launch a re-import.
-  }
-}
-
-/** Cache a pack that was picked through the browser input, when it shipped a manifest. */
-async function cacheCatalog(client: CatalogClient, manifest: PickManifest): Promise<void> {
-  if (!isTauriRuntime()) return;
-  try {
-    const { writeCachedCatalog } = await import('@/platform/tauri/catalogCache');
-    await writeCache(client, manifest, writeCachedCatalog);
-  } catch {
-    // The shell chunk did not load; the catalog is still usable this session.
-  }
-}
-
-/**
- * The pack's identity, if the pick carried `manifest.json`. Its `packId` is the digest the
- * cache is keyed by; the import's own id is a display label (`bg2-full`).
- */
-async function readPickManifest(files: File[]): Promise<PickManifest | null> {
-  const file = pickManifestFile(files);
-  if (!file) return null;
-  try {
-    const parsed = JSON.parse(await file.text()) as {
-      packId?: unknown;
-      extractorVersion?: unknown;
-    };
-    if (typeof parsed.packId !== 'string' || parsed.packId.trim() === '') return null;
-    return {
-      packId: parsed.packId,
-      extractorVersion:
-        typeof parsed.extractorVersion === 'string' ? parsed.extractorVersion : '',
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** The shallowest manifest.json in the pick; a nested art manifest cannot shadow it. */
-function pickManifestFile(files: File[]): File | null {
-  let best: File | null = null;
-  let bestDepth = Number.POSITIVE_INFINITY;
-  for (const file of files) {
-    if (basename(pathOfFile(file)).toLowerCase() !== 'manifest.json') continue;
-    const depth = pathOfFile(file).split('/').length;
-    if (depth < bestDepth) {
-      best = file;
-      bestDepth = depth;
-    }
-  }
-  return best;
 }
 
 /**

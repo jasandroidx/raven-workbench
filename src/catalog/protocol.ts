@@ -75,6 +75,8 @@ export type WorkerRequest =
       files: ImportFile[];
       /** The pack's own extractorVersion when the caller read `manifest.json`. */
       extractorVersion?: string | null;
+      /** The manifest's stable packId, stored so a restored image proves which pack it is. */
+      manifestId?: string | null;
     }
   | { type: 'export' }
   | { type: 'restore'; bytes: ArrayBuffer }
@@ -108,6 +110,8 @@ export type ImportSummary = {
     inputDigest: string;
     importedAt: string;
     extractorVersion: string | null;
+    /** The manifest digest this catalog was imported from; null when the pick had none. */
+    manifestId: string | null;
   };
   files: {
     role: string;
