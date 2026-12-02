@@ -13,14 +13,6 @@ import { basename, pathOfFile } from '@/catalog/discover';
 import { manifestIdentity, parsePackManifest, type PackIdentity } from '@/platform/tauri/manifest';
 import { isTauriRuntime } from '@/platform/tauri/runtime';
 
-/** An image is only valid for the manifest it was imported from. */
-export function cacheBelongsTo(
-  summary: Pick<ImportSummary, 'pack'>,
-  packId: string,
-): boolean {
-  return summary.pack.manifestId === packId;
-}
-
 export type BootOptions = {
   /** Called only when the launch actually has to import, never on a cache hit. */
   onImportStart: () => void;
@@ -75,6 +67,8 @@ export async function restoreDesktopCatalog(
   options.onImportStart();
   try {
     const files = await loadPackFileBytes();
+    // Loading the files can take a moment on a real pack; a pick may have landed meanwhile.
+    if (!options.isCurrent()) return null;
     const payload = files.map((file) => ({
       name: file.name,
       bytes: new Uint8Array(file.bytes).buffer as ArrayBuffer,

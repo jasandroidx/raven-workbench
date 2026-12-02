@@ -172,7 +172,17 @@ mod tests {
     #[test]
     fn keys_stay_inside_the_cache_directory() {
         let dir = scratch("keys");
-        for bad in ["", "  ", ".", "..", "../etc", "a/b", "a\\b", "pack id", "null\0byte"] {
+        for bad in [
+            "",
+            "  ",
+            ".",
+            "..",
+            "../etc",
+            "a/b",
+            "a\\b",
+            "pack id",
+            "null\0byte",
+        ] {
             assert!(
                 cache_path(&dir, bad, "0.0.0").is_err(),
                 "pack id {bad:?} must be refused"

@@ -6,7 +6,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cacheBelongsTo } from '@/features/browse/catalogBoot';
 import { importPack } from '../import';
 import { restorePack } from '../restore';
 import { openDatabase } from '../sqlite';
@@ -57,8 +56,7 @@ describe('catalog cache round trip', () => {
     expect(restored.summary.icons).toEqual(summary.icons);
     // The image names the manifest it came from, so a cache restored under another key is
     // refused by the launch path instead of showing the wrong pack's rows.
-    expect(cacheBelongsTo(restored.summary, MANIFEST)).toBe(true);
-    expect(cacheBelongsTo(restored.summary, 'another-pack')).toBe(false);
+    expect(restored.summary.pack.manifestId).toBe(MANIFEST);
     // The worker refuses the image before swapping it in when the caller names another pack.
     await expect(restorePack(image, 'another-pack')).rejects.toMatchObject({
       code: 'stale-cache',

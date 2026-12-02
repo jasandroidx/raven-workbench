@@ -34,6 +34,25 @@ let db: SqlDb | null = null;
 let imported = false;
 let triReady = false;
 
+/**
+ * Imports and restores mutate the same database handle, and both await. Run them one at a
+ * time, and let a newer mutation supersede an older one: the older result is closed and
+ * never swapped or posted, so a slow completion cannot overwrite the pack the user just
+ * chose. Queries keep reading the loaded database while a mutation is in flight.
+ */
+let mutationSeq = 0;
+let mutationChain: Promise<void> = Promise.resolve();
+
+function enqueueMutation(work: (token: number) => Promise<void>): Promise<void> {
+  const token = ++mutationSeq;
+  const run = mutationChain.then(async () => {
+    if (token !== mutationSeq) return;
+    await work(token);
+  });
+  mutationChain = run.catch(() => undefined);
+  return run;
+}
+
 const post = (message: WorkerResponse, transfer: Transferable[] = []): void => {
   (globalThis as unknown as {
     postMessage: (m: WorkerResponse, t?: Transferable[]) => void;
@@ -52,17 +71,22 @@ async function handle(request: WorkerRequest): Promise<void> {
   try {
     switch (request.type) {
       case 'import':
-        await handleImport(
-          request.files,
-          request.extractorVersion ?? null,
-          request.manifestId ?? null,
+        await enqueueMutation((token) =>
+          handleImport(
+            request.files,
+            request.extractorVersion ?? null,
+            request.manifestId ?? null,
+            token,
+          ),
         );
         break;
       case 'export':
         handleExport();
         break;
       case 'restore':
-        await handleRestore(request.bytes, request.expectManifestId ?? null);
+        await enqueueMutation((token) =>
+          handleRestore(request.bytes, request.expectManifestId ?? null, token),
+        );
         break;
       case 'query':
         handleQuery(request.request);
@@ -91,6 +115,7 @@ async function handleImport(
   files: ImportFile[],
   extractorVersion: string | null,
   manifestId: string | null,
+  token: number,
 ): Promise<void> {
   // Build the new catalog beside the loaded one. Closing the old database first meant a
   // failed re-pick destroyed a working catalog; the swap is now the last step and needs no
@@ -106,6 +131,10 @@ async function handleImport(
       extractorVersion,
       manifestId,
     );
+    if (token !== mutationSeq) {
+      database.close();
+      return;
+    }
     const previous = db;
     db = database;
     imported = true;
@@ -114,7 +143,8 @@ async function handleImport(
     post({ type: 'imported', summary });
   } catch (error) {
     database.close();
-    throw error;
+    // A superseded import's failure is not the user's story; the newer one owns the UI.
+    if (token === mutationSeq) throw error;
   }
 }
 
@@ -137,14 +167,23 @@ function handleExport(): void {
 async function handleRestore(
   bytes: ArrayBuffer,
   expectManifestId: string | null,
+  token: number,
 ): Promise<void> {
-  const restored = await restorePack(new Uint8Array(bytes), expectManifestId);
-  const previous = db;
-  db = restored.db;
-  imported = true;
-  triReady = true;
-  previous?.close();
-  post({ type: 'restored', summary: restored.summary });
+  try {
+    const restored = await restorePack(new Uint8Array(bytes), expectManifestId);
+    if (token !== mutationSeq) {
+      restored.db.close();
+      return;
+    }
+    const previous = db;
+    db = restored.db;
+    imported = true;
+    triReady = true;
+    previous?.close();
+    post({ type: 'restored', summary: restored.summary });
+  } catch (error) {
+    if (token === mutationSeq) throw error;
+  }
 }
 
 function requireDb(): SqlDb {

@@ -114,15 +114,18 @@ fn load_pack_files(app: AppHandle) -> Result<Vec<PackFileBytes>, String> {
         return Err(validation.problems.join("; "));
     }
 
-    let mut names: Vec<String> = validation.roles.iter().map(|hit| hit.file.clone()).collect();
+    let mut names: Vec<String> = validation
+        .roles
+        .iter()
+        .map(|hit| hit.file.clone())
+        .collect();
     if root.join("icons/manifest.csv").is_file() {
         names.push("icons/manifest.csv".to_string());
     }
 
     let mut out = Vec::with_capacity(names.len());
     for name in names {
-        let bytes = std::fs::read(root.join(&name))
-            .map_err(|error| format!("{name}: {error}"))?;
+        let bytes = std::fs::read(root.join(&name)).map_err(|error| format!("{name}: {error}"))?;
         out.push(PackFileBytes { name, bytes });
     }
     Ok(out)
