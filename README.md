@@ -56,9 +56,17 @@ npm run dev
 
 Then press **Choose folder** and pick the directory holding `creatures.csv`, `items.csv`,
 `spells.csv` and `manifest-cd2.csv` (an `icons/manifest.csv` beside them is recorded, not
-ingested). The browser reads those files, builds an in-memory SQLite database in a worker and
+ingested). You can pick a folder above the pack instead — `Downloads`, the extraction root, or
+the pack itself: the workbench reads the CSV headers inside the pick, finds the folder holding
+all four record files, highlights it and imports only those files. If the pick holds a partial
+pack, the card shows which roles were found and the columns the missing one needs.
+
+The browser reads those files, builds an in-memory SQLite database in a worker and
 shows a digest of exactly what it read. Nothing is uploaded and no database is written to disk;
 a reload means picking the folder again.
+
+The **Frame folder** button in the Bench works the same way in reverse: it reports what the pick
+contributed — frame sets, frames, PNGs and whether a spell→animation map was found.
 
 ### On the tailnet
 
@@ -69,7 +77,8 @@ MagicDNS host and pins port 5173, so a renamed node or a busy port fails loudly 
 serving something else. Reference data stays local: another device loads the UI, but supplies
 its own folder, and Android cannot pick a directory at all.
 
-`npm test` runs the unit tests plus a real-extraction test when `~/Downloads/baldur` exists;
+`npm test` runs the unit tests plus a real-extraction test when `~/Downloads/baldur` exists
+(the discovery tests use synthetic header rows only);
 `npm run test:bam` runs the read-only BAMC checker's fixtures; `npm run bench:fts` reproduces
 the import/query numbers in `docs/PHASE-1.md` §2.
 

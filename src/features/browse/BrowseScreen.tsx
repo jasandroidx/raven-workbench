@@ -3,6 +3,17 @@ import { FolderOpen, Loader2 } from 'lucide-react';
 import type { RecordResponse } from '@/catalog/client';
 import { libraryCounts } from '@/catalog/assets';
 import {
+  bestCandidate,
+  completeCandidates,
+  discover,
+  filesInRoot,
+  pickLabelOfFiles,
+  readDescriptors,
+  rolePaths,
+  type PackCandidate,
+  type PickDiscovery,
+} from '@/catalog/discover';
+import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
   type FacetBucket,
@@ -24,7 +35,7 @@ import { ResultTable } from './ResultTable';
 import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
 import { KIND_PLURAL } from './format';
-import { useCatalog, type CatalogHandle } from './useCatalog';
+import { useCatalog, type AssetPick, type CatalogHandle } from './useCatalog';
 import { readUrl, writeUrl } from './url-state';
 
 type State = {
@@ -133,10 +144,69 @@ export function BrowseScreen() {
   const [showLoad, setShowLoad] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
+  const pickedFiles = useRef<File[]>([]);
+  /** What the last pick held when it was not a whole pack, for the empty card. */
+  const [discovery, setDiscovery] = useState<PickDiscovery | null>(null);
+  /** The folder the workbench selected inside the pick, shown while importing and after. */
+  const [detected, setDetected] = useState<{ root: string; label: string } | null>(null);
+  const [showDetected, setShowDetected] = useState(true);
+  const [assetPick, setAssetPick] = useState<AssetPick | null>(null);
   // `useCatalog` returns a fresh handle object each render, so effects must depend
   // on its stable members rather than the handle itself or they re-run forever.
   const { summary, query, loadRecord } = catalog;
   const closeRecord = () => dispatch({ type: 'select', resref: null });
+
+  /**
+   * Read the pick instead of trusting it. If one folder inside it holds all four roles, use
+   * that folder; if several do, let the user choose; if none does, say what is missing.
+   */
+  async function readPick(files: File[]) {
+    if (files.length === 0) return;
+    pickedFiles.current = files;
+    setDiscovery(null);
+    setDetected(null);
+    setShowDetected(true);
+    let candidates: PackCandidate[] = [];
+    try {
+      candidates = discover(await readDescriptors(files));
+    } catch {
+      candidates = [];
+    }
+    const complete = completeCandidates(candidates);
+    if (complete.length === 1) {
+      await applyCandidate(complete[0]);
+      return;
+    }
+    if (candidates.length > 0) {
+      setDiscovery({
+        pick: pickLabelOfFiles(files),
+        candidates,
+        best: bestCandidate(candidates),
+      });
+      return;
+    }
+    // No header identifies a pack; hand the files over and let the worker name the error.
+    await catalog.loadFiles(files);
+  }
+
+  async function applyCandidate(candidate: PackCandidate) {
+    const files = pickedFiles.current;
+    if (files.length === 0) return;
+    setDiscovery(null);
+    setDetected({
+      root: candidate.root,
+      label: candidate.label || pickLabelOfFiles(files) || 'the pack',
+    });
+    // The worker reads only the role files; the library still sees the whole subtree, so
+    // the icons and frames beside the CSVs keep working.
+    await catalog.loadFiles(filesInRoot(files, candidate.root), rolePaths(candidate));
+  }
+
+  async function readAssetPick(files: File[]) {
+    if (files.length === 0) return;
+    const counts = await catalog.loadAssetFiles(files);
+    if (counts) setAssetPick({ ...counts, label: pickLabelOfFiles(files) || 'the picked folder' });
+  }
 
   // A big folder can spend seconds walking files before any bytes are read. Show the
   // strip only after a moment of real work, so a fast pick does not flash it.
@@ -299,7 +369,7 @@ export function BrowseScreen() {
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = '';
-          void catalog.loadFiles(files);
+          void readPick(files);
         }}
       />
       <input
@@ -311,7 +381,7 @@ export function BrowseScreen() {
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = '';
-          void catalog.loadAssetFiles(files);
+          void readAssetPick(files);
         }}
       />
 
@@ -338,6 +408,14 @@ export function BrowseScreen() {
         <LoadingStrip {...loadState} />
       )}
 
+      {detected && summary && showDetected && (
+        <DetectedStrip
+          root={detected.root}
+          label={detected.label}
+          onDismiss={() => setShowDetected(false)}
+        />
+      )}
+
       {state.mode === 'Bench' ? (
         <BenchScreen
           library={catalog.library}
@@ -346,6 +424,8 @@ export function BrowseScreen() {
           request={benchRequest}
           onChooseAssets={() => assetInput.current?.click()}
           onOpenNotes={() => setNotesOpen(true)}
+          assetPick={assetPick}
+          onDismissAssetPick={() => setAssetPick(null)}
         />
       ) : state.mode !== 'Browse' ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-8">
@@ -430,12 +510,20 @@ export function BrowseScreen() {
               </div>
             </div>
 
-            {!summary ? (
+            {!summary || discovery ? (
               <EmptyPack
                 onChooseFolder={() => fileInput.current?.click()}
+                onUseCandidate={(root) => {
+                  const candidate = discovery?.candidates.find((item) => item.root === root);
+                  if (candidate) void applyCandidate(candidate);
+                }}
                 importing={catalog.importing}
                 progress={catalog.progress}
                 error={catalog.importError}
+                discovery={discovery}
+                detected={detected}
+                hasPack={Boolean(summary)}
+                onDismiss={summary ? () => setDiscovery(null) : null}
               />
             ) : queryError ? (
               <div className="flex flex-1 items-center justify-center p-8">
@@ -553,6 +641,35 @@ function LoadingStrip({ label, done, total }: LoadPhase) {
           ? `${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`
           : 'working…'}
       </span>
+    </div>
+  );
+}
+
+/** A one-line confirmation of the folder the picker chose inside the pick. */
+function DetectedStrip({
+  root,
+  label,
+  onDismiss,
+}: {
+  root: string;
+  label: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-brass/10 px-4 text-[10px]">
+      <span className="shrink-0 font-mono uppercase tracking-[0.14em] text-brass">Pack found</span>
+      <span className="min-w-0 truncate font-mono text-bone">{root || label}</span>
+      <span className="hidden shrink-0 text-muted sm:inline">
+        four record files · icon manifest
+      </span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="ml-auto shrink-0 text-muted hover:text-bone"
+        aria-label="Dismiss pack location"
+      >
+        ×
+      </button>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   buildLibrary,
   emptyLibrary,
   findSpellAnimationMap,
+  libraryCounts,
   mergeLibraries,
   withMap,
   type AssetLibrary,
@@ -29,6 +30,19 @@ export type AssetProgressState = {
   total: number;
 };
 
+/** What one frames/map pick actually contributed; the Bench shows it as a receipt. */
+export type AssetPickCounts = {
+  sets: number;
+  frames: number;
+  /** PNG files in the pick. Not the icon lookup's key count, which is larger. */
+  images: number;
+  files: number;
+  map: { rows: number; spells: number } | null;
+};
+
+/** A receipt plus the folder it came from, for the Bench's strip. */
+export type AssetPick = AssetPickCounts & { label: string };
+
 export type CatalogHandle = {
   summary: ImportSummary | null;
   importing: boolean;
@@ -36,12 +50,17 @@ export type CatalogHandle = {
   /** Set while a picked frame/assets folder is being walked and indexed. */
   assetProgress: AssetProgressState | null;
   importError: string | null;
-  loadFiles: (files: File[]) => Promise<void>;
+  /**
+   * Import a pack. `importPaths` narrows what the worker reads to the files that carry a
+   * role, plus the icon manifest; `files` still feeds the asset library, so icons and
+   * frames keep working. Discovery supplies both, and with no paths this behaves as before.
+   */
+  loadFiles: (files: File[], importPaths?: string[]) => Promise<void>;
   /**
    * Index a second folder for frames and the spell→animation map, without re-importing.
    * The card can be mounted after the CSVs, or hold the frames while the CSVs stay put.
    */
-  loadAssetFiles: (files: File[]) => Promise<void>;
+  loadAssetFiles: (files: File[]) => Promise<AssetPickCounts | null>;
   query: (request: Omit<QueryRequest, 'queryId'>) => Promise<QueryResponse | null>;
   loadRecord: (kind: Kind, resref: string) => Promise<RecordResponse | null>;
   /**
@@ -81,14 +100,19 @@ export function useCatalog(): CatalogHandle {
     };
   }, []);
 
-  const loadFiles = useCallback(async (files: File[]) => {
+  const loadFiles = useCallback(async (files: File[], importPaths?: string[]) => {
     const client = clientRef.current;
     if (!client) return;
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
     const csvOnly = files.filter((file) => /\.csv$/i.test(file.name) || /\.csv$/i.test(file.webkitRelativePath));
-    const candidates = csvOnly.length > 0 ? csvOnly : files;
+    const fallback = csvOnly.length > 0 ? csvOnly : files;
+    // Discovery names the exact files that carry a role. Handing the worker only those
+    // keeps a stray export.csv in the same folder from being read as a pack candidate.
+    const wanted = importPaths && importPaths.length > 0 ? new Set(importPaths) : null;
+    const matched = wanted ? files.filter((file) => wanted.has(filePathOf(file))) : fallback;
+    const candidates = matched.length > 0 ? matched : fallback;
     if (candidates.length === 0) return;
     setImportError(null);
     setAssetProgress({ phase: 'scanning', done: 0, total: files.length });
@@ -110,7 +134,7 @@ export function useCatalog(): CatalogHandle {
       setProgress(null);
       const payload = await Promise.all(
         candidates.map(async (file) => ({
-          name: file.webkitRelativePath || file.name,
+          name: filePathOf(file),
           bytes: await file.arrayBuffer(),
         })),
       );
@@ -126,8 +150,8 @@ export function useCatalog(): CatalogHandle {
     }
   }, []);
 
-  const loadAssetFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
+  const loadAssetFiles = useCallback(async (files: File[]): Promise<AssetPickCounts | null> => {
+    if (files.length === 0) return null;
     setImportError(null);
     setAssetProgress({ phase: 'scanning', done: 0, total: files.length });
     try {
@@ -145,8 +169,18 @@ export function useCatalog(): CatalogHandle {
       const merged = mergeLibraries(packLibrary.current ?? emptyLibrary(), extras);
       libraryRef.current = merged;
       setLibrary(merged);
+      // Count the pick, not the merge: the receipt says what this folder added.
+      const counts = libraryCounts(extra);
+      return {
+        sets: counts.sets,
+        frames: counts.frames,
+        images: counts.images,
+        files: counts.files,
+        map: extra.map ? { rows: extra.map.rows, spells: extra.map.links.size } : null,
+      };
     } catch (error) {
       setImportError(error instanceof Error ? error.message : String(error));
+      return null;
     } finally {
       setAssetProgress(null);
     }
@@ -198,7 +232,13 @@ function iconPathKey(path: string): string {
 }
 
 function assetInputs(files: File[]): { path: string; file: File }[] {
-  return files.map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+  return files.map((file) => ({ path: filePathOf(file), file }));
+}
+
+/** The pick-relative path the import summary reports; a bare name for a single-file pick. */
+function filePathOf(file: File): string {
+  const relative = file.webkitRelativePath;
+  return (relative && relative.length > 0 ? relative : file.name).replace(/\\/g, '/');
 }
 
 /**

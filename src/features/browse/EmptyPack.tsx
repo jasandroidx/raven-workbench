@@ -1,11 +1,28 @@
-import { FolderOpen } from 'lucide-react';
+import { Check, FolderOpen, Minus } from 'lucide-react';
+import {
+  REQUIRED_COLUMNS,
+  ROLE_LABEL,
+  ROLE_ORDER,
+  type PackCandidate,
+  type PickDiscovery,
+} from '@/catalog/discover';
+import { cn } from '@/lib/utils';
 import type { ImportProgressState } from './useCatalog';
 
 type Props = {
   onChooseFolder: () => void;
+  onUseCandidate: (root: string) => void;
   importing: boolean;
   progress: ImportProgressState | null;
   error: string | null;
+  /** What the last pick turned up when it was not a whole pack. */
+  discovery: PickDiscovery | null;
+  /** The folder the workbench chose for the import in progress. */
+  detected: { root: string; label: string } | null;
+  /** True when a pack is already loaded and this card is a failed re-pick. */
+  hasPack: boolean;
+  /** Return to the loaded pack; null when there is nothing to return to. */
+  onDismiss: (() => void) | null;
 };
 
 const PHASE_COPY: Record<string, string> = {
@@ -15,53 +32,127 @@ const PHASE_COPY: Record<string, string> = {
   indexing: 'Indexing for search',
 };
 
-export function EmptyPack({ onChooseFolder, importing, progress, error }: Props) {
+export function EmptyPack({
+  onChooseFolder,
+  onUseCandidate,
+  importing,
+  progress,
+  error,
+  discovery,
+  detected,
+  hasPack,
+  onDismiss,
+}: Props) {
+  const complete = discovery?.candidates.filter((candidate) => candidate.complete) ?? [];
+  const title = importing
+    ? detected
+      ? `Reading ${detected.label || 'the pack'}`
+      : 'Reading the extraction'
+    : complete.length > 1
+      ? `Found ${complete.length} packs`
+      : discovery
+        ? 'Found part of a pack'
+        : 'Choose your data folder';
+
   return (
     <div className="flex h-full items-center justify-center p-8">
-      <div className="w-[420px] border border-line bg-cabinet p-6">
-        <p className="text-[10px] uppercase tracking-[0.16em] text-muted">No pack loaded</p>
-        <h2 className="mt-2 font-display text-[26px] leading-tight text-bone">
-          {importing ? 'Reading the extraction' : 'Choose the folder that holds the four CSVs'}
-        </h2>
-        <p className="mt-3 text-[12px] leading-relaxed text-muted">
-          The browser reads <span className="font-mono text-[11px]">creatures.csv</span>,{' '}
-          <span className="font-mono text-[11px]">items.csv</span>,{' '}
-          <span className="font-mono text-[11px]">spells.csv</span> and{' '}
-          <span className="font-mono text-[11px]">manifest-cd2.csv</span> from the folder you pick,
-          and builds an in-memory database in a worker. Files are identified by their columns, not
-          their names. Nothing is uploaded and nothing is written to disk.
+      <div className="w-[520px] max-w-full border border-line bg-cabinet p-6">
+        <p className="text-[10px] uppercase tracking-[0.16em] text-muted">
+          {hasPack ? 'Pack not replaced' : 'No pack loaded'}
         </p>
+        <h2 className="mt-2 font-display text-[26px] leading-tight text-bone">{title}</h2>
 
         {importing ? (
-          <div className="mt-5">
-            <div className="flex items-baseline justify-between font-mono text-[11px] text-muted">
-              <span>{progress ? PHASE_COPY[progress.phase] : 'Preparing'}</span>
-              <span className="tabular-nums">
-                {progress ? `${progress.done} / ${progress.total}` : '—'}
-              </span>
+          <>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
+              {detected ? (
+                <>
+                  Found it in{' '}
+                  <span className="font-mono text-[11px] text-bone">{detected.root || detected.label}</span>
+                  {' '}— importing the four record files and the icon manifest.
+                </>
+              ) : (
+                'Reading the folder you picked and building the catalog in a worker.'
+              )}
+            </p>
+            <div className="mt-5">
+              <div className="flex items-baseline justify-between font-mono text-[11px] text-muted">
+                <span>{progress ? PHASE_COPY[progress.phase] : 'Preparing'}</span>
+                <span className="tabular-nums">
+                  {progress ? `${progress.done} / ${progress.total}` : '—'}
+                </span>
+              </div>
+              <div className="mt-2 h-1 w-full bg-line">
+                <div
+                  className={`h-1 bg-brass transition-[width] duration-150 ${
+                    progress && progress.total > 0 ? '' : 'animate-pulse'
+                  }`}
+                  style={{
+                    width: progress && progress.total > 0
+                      ? `${Math.min(100, (progress.done / progress.total) * 100)}%`
+                      : '4%',
+                  }}
+                />
+              </div>
             </div>
-            <div className="mt-2 h-1 w-full bg-line">
-              <div
-                className={`h-1 bg-brass transition-[width] duration-150 ${
-                  progress && progress.total > 0 ? '' : 'animate-pulse'
-                }`}
-                style={{
-                  width: progress && progress.total > 0
-                    ? `${Math.min(100, (progress.done / progress.total) * 100)}%`
-                    : '4%',
-                }}
-              />
-            </div>
-          </div>
+          </>
         ) : (
-          <button
-            type="button"
-            onClick={onChooseFolder}
-            className="mt-5 inline-flex items-center gap-2 rounded-sm border border-line-strong bg-raised px-3 py-2 text-[12px] text-bone hover:border-brass"
-          >
-            <FolderOpen size={14} aria-hidden />
-            Choose folder
-          </button>
+          <>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
+              {discovery ? (
+                <>
+                  <span className="font-mono text-[11px] text-bone">
+                    {discovery.pick || 'The folder you picked'}
+                  </span>{' '}
+                  holds {discovery.best ? 4 - discovery.best.missing.length : 0} of the 4 record
+                  files. The workbench reads the CSV headers inside a pick, so the pack does not
+                  have to be the folder you start from — but it does have to be inside it.
+                  {hasPack && ' The pack you already loaded is still in place.'}
+                </>
+              ) : (
+                <>
+                  Pick any folder at or above the pack — Downloads, the extraction root, or the
+                  pack itself. The workbench reads the CSV headers inside it, finds the folder
+                  holding the four record files, and imports only those plus the icon manifest.
+                  Nothing is uploaded.
+                </>
+              )}
+            </p>
+
+            {discovery && (
+              <div className="mt-4 space-y-2">
+                {discovery.candidates.slice(0, 3).map((candidate) => (
+                  <CandidateRow
+                    key={candidate.root || '.'}
+                    candidate={candidate}
+                    best={discovery.best?.root === candidate.root}
+                    pick={discovery.pick}
+                    onUse={() => onUseCandidate(candidate.root)}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onChooseFolder}
+                className="inline-flex items-center gap-2 rounded-sm border border-line-strong bg-raised px-3 py-2 text-[12px] text-bone hover:border-brass"
+              >
+                <FolderOpen size={14} aria-hidden />
+                {discovery ? 'Choose another folder' : 'Choose folder'}
+              </button>
+              {onDismiss && (
+                <button
+                  type="button"
+                  onClick={onDismiss}
+                  className="rounded-sm px-2 py-2 text-[11px] text-muted hover:text-bone"
+                >
+                  Keep the loaded pack
+                </button>
+              )}
+            </div>
+          </>
         )}
 
         {error && (
@@ -80,4 +171,107 @@ export function EmptyPack({ onChooseFolder, importing, progress, error }: Props)
       </div>
     </div>
   );
+}
+
+function CandidateRow({
+  candidate,
+  best,
+  pick,
+  onUse,
+}: {
+  candidate: PackCandidate;
+  best: boolean;
+  pick: string;
+  onUse: () => void;
+}) {
+  const found = 4 - candidate.missing.length;
+  return (
+    <div
+      className={cn(
+        'border p-3',
+        best ? 'border-brass bg-brass/5' : 'border-line',
+      )}
+    >
+      <div className="flex items-baseline gap-2">
+        <span className="min-w-0 truncate font-mono text-[11px] text-bone">
+          {candidate.root || pick || 'this folder'}
+        </span>
+        {best && (
+          <span className="shrink-0 rounded-sm bg-brass/15 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-brass">
+            closest
+          </span>
+        )}
+        <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-muted">
+          {found}/4
+        </span>
+      </div>
+
+      <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+        {ROLE_ORDER.map((role) => {
+          const file = candidate.roles[role];
+          const conflict = candidate.conflicts.find((item) => item.role === role);
+          return (
+            <li key={role} className="flex min-w-0 items-baseline gap-1.5 text-[10px]">
+              {file ? (
+                <Check size={10} className="shrink-0 text-brass" aria-hidden />
+              ) : (
+                <Minus
+                  size={10}
+                  className={cn('shrink-0', conflict ? 'text-muted' : 'text-ember')}
+                  aria-hidden
+                />
+              )}
+              <span className={file ? 'text-bone' : 'text-muted'}>
+                {ROLE_LABEL[role]}
+              </span>
+              <span className="min-w-0 truncate font-mono text-[9px] text-muted">
+                {file ? basename(file) : conflict ? 'two files claim it' : 'missing'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      {candidate.missing.length > 0 && (
+        <p className="mt-2 text-[10px] leading-relaxed text-muted">
+          {ROLE_LABEL[candidate.missing[0]]} needs{' '}
+          <span className="font-mono text-[9px]">
+            {REQUIRED_COLUMNS[candidate.missing[0]].join(', ')}
+          </span>
+          .
+        </p>
+      )}
+
+      <div className="mt-2 flex items-baseline gap-3">
+        <p className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted">
+          {candidate.pngs.toLocaleString('en-US')} PNGs ·{' '}
+          {candidate.frames.toLocaleString('en-US')} frames ·{' '}
+          {candidate.icons ? 'icon manifest' : 'no icon manifest'} ·{' '}
+          {candidate.spellMap ? 'spell map' : 'no spell map'}
+        </p>
+        {candidate.complete && !best && (
+          <button
+            type="button"
+            onClick={onUse}
+            className="shrink-0 rounded-sm border border-line-strong px-2 py-1 text-[10px] text-bone hover:border-brass"
+          >
+            Use this folder
+          </button>
+        )}
+        {candidate.complete && best && (
+          <button
+            type="button"
+            onClick={onUse}
+            className="shrink-0 rounded-sm border border-brass bg-brass/15 px-2 py-1 text-[10px] text-bone hover:bg-brass/25"
+          >
+            Use this folder
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function basename(path: string): string {
+  return path.split('/').pop() ?? path;
 }

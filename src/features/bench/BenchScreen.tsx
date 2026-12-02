@@ -16,7 +16,7 @@ import {
   type QueryResponse,
   type Row,
 } from '@/catalog/protocol';
-import type { CatalogHandle } from '@/features/browse/useCatalog';
+import type { AssetPick, CatalogHandle } from '@/features/browse/useCatalog';
 import { displayName } from '@/features/browse/format';
 import { cn } from '@/lib/utils';
 import {
@@ -37,6 +37,9 @@ type Props = {
   request: BenchRequest;
   onChooseAssets: () => void;
   onOpenNotes: () => void;
+  /** What the last frame-folder pick contributed, or null before one. */
+  assetPick: AssetPick | null;
+  onDismissAssetPick: () => void;
 };
 
 type BenchRow = {
@@ -58,6 +61,11 @@ const TABS: { key: BenchTab; label: string }[] = [
 
 const RATES = [6, 12, 15, 30];
 
+/** `1 set`, `2 sets`: a report that says "1 sets" reads like a bug. */
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+}
+
 export function BenchScreen({
   library,
   summary,
@@ -65,6 +73,8 @@ export function BenchScreen({
   request,
   onChooseAssets,
   onOpenNotes,
+  assetPick,
+  onDismissAssetPick,
 }: Props) {
   const counts = libraryCounts(library);
   // A request arrives with the mode switch: start on its tab and specimen so the automatic
@@ -319,6 +329,32 @@ export function BenchScreen({
         </button>
       </div>
 
+      {assetPick && (
+        <div className="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line bg-cabinet px-4 py-1.5 text-[10px]">
+          <span className="shrink-0 font-mono uppercase tracking-[0.14em] text-brass">
+            Frame pick
+          </span>
+          <span className="min-w-0 truncate font-mono text-bone">{assetPick.label}</span>
+          <span className={cn('shrink-0', assetPick.sets === 0 ? 'text-ember' : 'text-muted')}>
+            {plural(assetPick.sets, 'set')} · {plural(assetPick.frames, 'frame')} ·{' '}
+            {plural(assetPick.images, 'PNG')}
+          </span>
+          <span className={assetPick.map ? 'shrink-0 text-muted' : 'shrink-0 text-ember'}>
+            {assetPick.map
+              ? `map links ${plural(assetPick.map.spells, 'spell')}`
+              : 'no spell→animation map (needs spell_resref + bam_resref)'}
+          </span>
+          <button
+            type="button"
+            onClick={onDismissAssetPick}
+            className="ml-auto shrink-0 text-muted hover:text-bone"
+            aria-label="Dismiss frame folder report"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <div className="grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_296px]">
         <aside className="flex min-h-0 flex-col border-r border-line bg-cabinet">
           <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
@@ -437,7 +473,7 @@ export function BenchScreen({
             {!library ? (
               <EmptyStage
                 title="Point the bench at the frame folder"
-                body="Frames are read from the folder you pick: <BAM>_f0.png, <BAM>_f1.png, … under icons/creatures. The spell→animation map is parsed/spell_animations.csv. Nothing is copied into the app."
+                body="Frames are read from the folder you pick: <BAM>_f0.png, <BAM>_f1.png, … under icons/creatures, and the spell→animation map (columns spell_resref … bam_resref) beside it. Pick the extraction folder itself — the workbench looks inside it. Nothing is copied into the app."
                 action="Choose frame folder"
                 onAction={onChooseAssets}
               />
