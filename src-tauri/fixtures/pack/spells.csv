@@ -1,0 +1,2 @@
+file,name,type,school,level,cast_time,range,effects
+SPWI304.spl,Fixture Fire,1,2,3,3,35,"12(p1=5,p2=0,dur=6)"

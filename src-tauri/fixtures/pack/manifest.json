@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "packId": "d55bf9a2350070dc5606fca34c1f3acbd66b938c259ace4b4b3c86463eb3a70f",
+  "game": "fixture",
+  "extractorVersion": "0.0.0-fixture",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "counts": {
+    "creatures": 1,
+    "items": 1,
+    "spells": 1,
+    "animations": 1,
+    "icons": 1,
+    "animationSets": 1,
+    "frames": 2
+  },
+  "files": [
+    {
+      "role": "creature",
+      "path": "creatures.csv",
+      "sha256": "f4600dba12461b0b2318dbd117091242d162271e6ac3fe5df92d1572cbb986e8",
+      "bytes": 482,
+      "rows": 1
+    },
+    {
+      "role": "item",
+      "path": "items.csv",
+      "sha256": "822629e54a60aae94f1cdc4af108b982411fb831625bb9291c6a5d331b4f6b19",
+      "bytes": 132,
+      "rows": 1
+    },
+    {
+      "role": "spell",
+      "path": "spells.csv",
+      "sha256": "a9f8caccc60684e3ff2bfcdd9f1422a3c422f685249c6b2229e252f32b3a6dce",
+      "bytes": 110,
+      "rows": 1
+    },
+    {
+      "role": "animation",
+      "path": "animations.csv",
+      "sha256": "12d236ee1525e0835cb945bfff2c34210f43d0e800583831c09d798723713068",
+      "bytes": 56,
+      "rows": 1
+    },
+    {
+      "role": "icon",
+      "path": "icons/manifest.csv",
+      "sha256": "a66d35573dae53f763008614789e29e2b2946f90fc369852ce3b24343be99f44",
+      "bytes": 108,
+      "rows": 1
+    },
+    {
+      "role": "art",
+      "path": "art/animations.json",
+      "sha256": "0fd711c42ad26cdd782b8dbbd15fbc192b10022594d4a6d91b020b26615e416c",
+      "bytes": 1071,
+      "rows": 1
+    }
+  ]
+}

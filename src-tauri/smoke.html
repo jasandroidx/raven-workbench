@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ravenpack smoke</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #14110d;
+        color: #f1e7d0;
+        font: 13px/1.5 ui-monospace, "IBM Plex Mono", monospace;
+      }
+      h1 {
+        font-size: 15px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #c6a24c;
+      }
+      pre {
+        white-space: pre-wrap;
+        background: #1d1913;
+        border: 1px solid #3a3128;
+        padding: 12px;
+        min-height: 180px;
+      }
+      .frames {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+        margin-top: 16px;
+      }
+      img,
+      canvas {
+        image-rendering: pixelated;
+        background: #241f18;
+        border: 1px solid #3a3128;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>ravenpack:// smoke</h1>
+    <pre id="log">running…</pre>
+    <div class="frames">
+      <img id="direct" alt="icon served through ravenpack://" width="64" height="64" />
+      <canvas id="crop" width="128" height="128"></canvas>
+    </div>
+    <script type="module" src="./smoke/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "sets": [
+    {
+      "id": "creature:ANKHEG:walk:4",
+      "sourceResref": "ANKHEG",
+      "kind": "creature",
+      "action": "walk",
+      "direction": 4,
+      "cycles": 1,
+      "loop": true,
+      "blended": null,
+      "provenance": "fixture:bam:ANKHEG1",
+      "frames": [
+        {
+          "atlas": "atlases/creatures-0001.webp",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 64,
+            "h": 64
+          },
+          "center": {
+            "x": 32,
+            "y": 60
+          },
+          "durationMs": 100
+        },
+        {
+          "atlas": "atlases/creatures-0001.webp",
+          "rect": {
+            "x": 64,
+            "y": 0,
+            "w": 64,
+            "h": 64
+          },
+          "center": {
+            "x": 32,
+            "y": 56
+          },
+          "durationMs": 100
+        }
+      ]
+    }
+  ],
+  "missing": [
+    {
+      "kind": "spell",
+      "resref": "SPWI304",
+      "reason": "fixture pack has no spell animation",
+      "source": "spells.csv"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+file,name,xp,gold,hp,ac,ac_nat,thac0,attacks,save_death,save_wand,save_poly,save_breath,save_spell,res_fire,res_cold,res_elec,res_acid,res_magic,res_slash,res_crush,res_pierce,res_missile,level1,level2,level3,str,dex,con,int,wis,cha,morale,ea,general,race,class,specific,gender,alignment,kit,deathvar,dialog,script
+ANKHEG.cre,Ankheg,975,0,43,3,-1,17,3,10,11,12,13,14,0,0,0,0,0,0,0,0,0,0,0,0,18,10,10,1,10,10,10,NEUTRAL,MONSTER,ANKHEG,ANKHEG,0,NIETHER,NEUTRAL,0x0,ankheg,ankheg,None
