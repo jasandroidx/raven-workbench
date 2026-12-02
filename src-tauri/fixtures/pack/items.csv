@@ -1,0 +1,2 @@
+file,name,type,min_level,price,stack,weight,enchant,damage
+TEST01.itm,Fixture Blade,1,0,25,1,4,1,1d8+1 type1 thac0+1 spd3 rng1 atk1
