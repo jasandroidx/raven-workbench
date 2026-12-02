@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Database, Search, X } from 'lucide-react';
+import { Database, Images, Search, X } from 'lucide-react';
 import type { ImportSummary } from '@/catalog/protocol';
 import { MODES, type Mode } from '@/modes';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,9 @@ type Props = {
   onOpenNotes: () => void;
   summary: ImportSummary | null;
   importing: boolean;
+  /** Frame sets indexed from the folders picked so far; null before any pick. */
+  frameCount: number | null;
+  onChooseAssets: () => void;
 };
 
 export function TopBar({
@@ -24,6 +27,8 @@ export function TopBar({
   onOpenNotes,
   summary,
   importing,
+  frameCount,
+  onChooseAssets,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,7 +52,7 @@ export function TopBar({
         <span className="text-[11px] uppercase tracking-[0.14em] text-muted">Workbench</span>
       </div>
 
-      <nav className="flex items-center gap-1" aria-label="Modes">
+      <nav className="flex min-w-0 items-center gap-1 overflow-x-auto" aria-label="Modes">
         {MODES.map((item) => (
           <button
             key={item}
@@ -67,45 +72,63 @@ export function TopBar({
         ))}
       </nav>
 
-      <div className="relative ml-auto w-[380px] max-w-[42vw]">
-        <Search
-          size={14}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-          aria-hidden
-        />
-        <input
-          ref={inputRef}
-          value={text}
-          onChange={(event) => onText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              onText('');
-              event.currentTarget.blur();
-            }
-          }}
-          placeholder="Search by name or resref"
-          aria-label="Search the active library"
-          spellCheck={false}
-          className="h-[34px] w-full rounded-sm border border-line-strong bg-cabinet pl-9 pr-9 text-[12px] text-bone placeholder:text-muted focus:border-brass focus:outline-none focus:ring-1 focus:ring-brass/40"
-        />
-        {text ? (
-          <button
-            type="button"
-            onClick={() => {
-              onText('');
-              inputRef.current?.focus();
+      {mode === 'Bench' ? (
+        <div className="ml-auto hidden font-mono text-[10px] text-muted md:block">
+          Bench filters its own list
+        </div>
+      ) : (
+        <div className="relative ml-auto w-[300px] max-w-[42vw] xl:w-[380px]">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+            aria-hidden
+          />
+          <input
+            ref={inputRef}
+            value={text}
+            onChange={(event) => onText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                onText('');
+                event.currentTarget.blur();
+              }
             }}
-            aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted hover:text-bone"
-          >
-            <X size={13} />
-          </button>
-        ) : (
-          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">
-            /
-          </kbd>
-        )}
-      </div>
+            placeholder="Search by name or resref"
+            aria-label="Search the active library"
+            spellCheck={false}
+            className="h-[34px] w-full rounded-sm border border-line-strong bg-cabinet pl-9 pr-9 text-[12px] text-bone placeholder:text-muted focus:border-brass focus:outline-none focus:ring-1 focus:ring-brass/40"
+          />
+          {text ? (
+            <button
+              type="button"
+              onClick={() => {
+                onText('');
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted hover:text-bone"
+            >
+              <X size={13} />
+            </button>
+          ) : (
+            <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              /
+            </kbd>
+          )}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={onChooseAssets}
+        title="Choose the folder that holds icons/ and the spell→animation map"
+        className="hidden shrink-0 items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass xl:inline-flex"
+      >
+        <Images size={13} aria-hidden />
+        <span className="font-mono tabular-nums">
+          {frameCount === null ? 'Frames' : frameCount.toLocaleString('en-US')}
+        </span>
+      </button>
 
       <button
         type="button"

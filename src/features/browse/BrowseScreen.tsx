@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import type { RecordResponse } from '@/catalog/client';
+import { libraryCounts } from '@/catalog/assets';
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
@@ -11,6 +12,7 @@ import {
   type Sort,
 } from '@/catalog/protocol';
 import { MODE_NOTE, type Mode } from '@/modes';
+import { BenchScreen, type BenchRequest } from '@/features/bench/BenchScreen';
 import { cn } from '@/lib/utils';
 import { COLUMNS } from './columns';
 import { DataNotes } from './DataNotes';
@@ -50,8 +52,13 @@ type Action =
 function initial(): State {
   const fromUrl = readUrl(window.location.search);
   const kind = fromUrl.kind ?? 'creature';
+  const modeParam = new URLSearchParams(window.location.search).get('mode');
+  const mode: Mode =
+    modeParam === 'Bench'
+      ? 'Bench'
+      : 'Browse';
   return {
-    mode: 'Browse',
+    mode,
     kind,
     text: fromUrl.text ?? '',
     committed: fromUrl.text ?? '',
@@ -122,15 +129,17 @@ export function BrowseScreen() {
   const [recordError, setRecordError] = useState<string | null>(null);
   const [recordLoading, setRecordLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [benchRequest, setBenchRequest] = useState<BenchRequest>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const assetInput = useRef<HTMLInputElement>(null);
   // `useCatalog` returns a fresh handle object each render, so effects must depend
   // on its stable members rather than the handle itself or they re-run forever.
   const { summary, query, loadRecord } = catalog;
   const closeRecord = () => dispatch({ type: 'select', resref: null });
 
   useEffect(() => {
-    const input = fileInput.current;
-    if (input) {
+    for (const input of [fileInput.current, assetInput.current]) {
+      if (!input) continue;
       input.setAttribute('webkitdirectory', '');
       input.setAttribute('directory', '');
     }
@@ -218,9 +227,12 @@ export function BrowseScreen() {
       filters: state.filters,
       selected: state.selected,
     });
-    const next = url || window.location.pathname;
+    const params = new URLSearchParams(url);
+    if (state.mode !== 'Browse') params.set('mode', state.mode);
+    const query = params.toString();
+    const next = query ? `?${query}` : window.location.pathname;
     window.history.replaceState(null, '', next);
-  }, [state.kind, state.committed, state.sort, state.filters, state.selected]);
+  }, [state.kind, state.committed, state.sort, state.filters, state.selected, state.mode]);
 
   const columns = COLUMNS[state.kind];
   // A response for the kind you just left is not this kind's data: while the new query runs,
@@ -247,6 +259,19 @@ export function BrowseScreen() {
     iconCoverage: summary
       ? { covered: summary.icons.itemsCovered, total: summary.counts.item }
       : null,
+    spellIconCoverage: summary
+      ? { covered: summary.icons.spellsCovered, total: summary.counts.spell }
+      : null,
+    library: catalog.library,
+    onOpenBench: (tab: 'spell' | 'creature', resref: string) => {
+      const snapshot = record?.resource ?? null;
+      const name =
+        snapshot && String(snapshot.resref ?? '').toUpperCase() === resref.toUpperCase()
+          ? String(snapshot.name ?? resref)
+          : resref;
+      setBenchRequest({ tab, resref, name });
+      dispatch({ type: 'mode', mode: 'Bench' });
+    },
   };
 
   return (
@@ -263,19 +288,47 @@ export function BrowseScreen() {
           void catalog.loadFiles(files);
         }}
       />
+      <input
+        ref={assetInput}
+        type="file"
+        multiple
+        className="hidden"
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          void catalog.loadAssetFiles(files);
+        }}
+      />
 
       <TopBar
         mode={state.mode}
-        onMode={(mode) => dispatch({ type: 'mode', mode })}
+        onMode={(mode) => {
+          // A bench request belongs to the visit that opened it; returning to a stale
+          // specimen after a pack or folder change would show a not-found stage.
+          if (mode !== 'Bench') setBenchRequest(null);
+          dispatch({ type: 'mode', mode });
+        }}
         text={state.text}
         onText={(text) => dispatch({ type: 'text', text })}
         onChooseFolder={() => fileInput.current?.click()}
         onOpenNotes={() => setNotesOpen(true)}
         summary={summary}
         importing={catalog.importing}
+        frameCount={catalog.library ? libraryCounts(catalog.library).frames : null}
+        onChooseAssets={() => assetInput.current?.click()}
       />
 
-      {state.mode !== 'Browse' ? (
+      {state.mode === 'Bench' ? (
+        <BenchScreen
+          library={catalog.library}
+          summary={summary}
+          query={catalog.query}
+          request={benchRequest}
+          onChooseAssets={() => assetInput.current?.click()}
+          onOpenNotes={() => setNotesOpen(true)}
+        />
+      ) : state.mode !== 'Browse' ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-8">
           <div className="max-w-[420px] border border-line bg-cabinet p-6">
             <p className="text-[10px] uppercase tracking-[0.16em] text-muted">{state.mode}</p>
@@ -292,6 +345,8 @@ export function BrowseScreen() {
               kind={state.kind}
               onKind={(kind) => dispatch({ type: 'kind', kind })}
               summary={summary}
+              frameCount={catalog.library ? libraryCounts(catalog.library).frames : null}
+              onChooseAssets={() => assetInput.current?.click()}
             />
             <FilterPanel
               kind={state.kind}
@@ -402,16 +457,22 @@ export function BrowseScreen() {
         </div>
       )}
 
-      <StatusBar
-        total={total}
-        ms={current?.ms ?? null}
-        summary={summary}
-        inFlight={inFlight}
-        onOpenNotes={() => setNotesOpen(true)}
-      />
+      {state.mode === 'Browse' && (
+        <StatusBar
+          total={total}
+          ms={current?.ms ?? null}
+          summary={summary}
+          inFlight={inFlight}
+          onOpenNotes={() => setNotesOpen(true)}
+        />
+      )}
 
       {notesOpen && summary && (
-        <DataNotes summary={summary} onClose={() => setNotesOpen(false)} />
+        <DataNotes
+          summary={summary}
+          assets={catalog.library}
+          onClose={() => setNotesOpen(false)}
+        />
       )}
     </div>
   );

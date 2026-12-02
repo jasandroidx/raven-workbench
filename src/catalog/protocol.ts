@@ -124,6 +124,7 @@ export type ImportSummary = {
     rows: number;
     inventorySources: number;
     itemsCovered: number;
+    spellsCovered: number;
   };
   gaps: {
     minLevelAllZero: boolean;

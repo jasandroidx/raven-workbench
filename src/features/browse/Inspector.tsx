@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
+import { creatureSet, spellLinks, spellSets, type AssetLibrary } from '@/catalog/assets';
 import type { Kind, RecordIcon } from '@/catalog/protocol';
 import type { RecordResponse } from '@/catalog/client';
 import { cn } from '@/lib/utils';
-import { ItemPlate } from './Plate';
+import { MiniPlayer } from '@/features/bench/FramePlayer';
+import { ItemPlate, SpritePlate } from './Plate';
 import {
   KIND_LABEL,
   copyText,
@@ -29,6 +31,10 @@ type Props = {
   icon: RecordIcon | null;
   readIcon: (pngPath: string) => File | null;
   iconCoverage: { covered: number; total: number } | null;
+  spellIconCoverage: { covered: number; total: number } | null;
+  /** Frames and the spell map found in the folders the user picked. */
+  library: AssetLibrary | null;
+  onOpenBench: (tab: 'spell' | 'creature', resref: string) => void;
   /** Only set where the panel floats over the ledger, so it needs its own way out. */
   onClose?: () => void;
 };
@@ -44,6 +50,9 @@ export function Inspector({
   icon,
   readIcon,
   iconCoverage,
+  spellIconCoverage,
+  library,
+  onOpenBench,
   onClose,
 }: Props) {
   const [copied, setCopied] = useState(false);
@@ -125,7 +134,14 @@ export function Inspector({
       </header>
 
       <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
-        {kind === 'creature' && <CreatureBody resource={resource} />}
+        {kind === 'creature' && (
+          <CreatureBody
+            resource={resource}
+            resref={resref}
+            library={library}
+            onOpenBench={onOpenBench}
+          />
+        )}
         {kind === 'item' && (
           <ItemBody
             resource={resource}
@@ -134,7 +150,17 @@ export function Inspector({
             iconCoverage={iconCoverage}
           />
         )}
-        {kind === 'spell' && <SpellBody resource={resource} />}
+        {kind === 'spell' && (
+          <SpellBody
+            resource={resource}
+            resref={resref}
+            icon={icon}
+            readIcon={readIcon}
+            iconCoverage={spellIconCoverage}
+            library={library}
+            onOpenBench={onOpenBench}
+          />
+        )}
         {kind === 'animation' && <AnimationBody resource={resource} />}
       </div>
     </aside>
@@ -195,16 +221,66 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-x-4">{children}</div>;
 }
 
-function CreatureBody({ resource }: { resource: Resource }) {
+function CreatureBody({
+  resource,
+  resref,
+  library,
+  onOpenBench,
+}: {
+  resource: Resource;
+  resref: string;
+  library: AssetLibrary | null;
+  onOpenBench: (tab: 'spell' | 'creature', resref: string) => void;
+}) {
   const ac = toNumber(resource.ac);
   const acNat = toNumber(resource.ac_nat);
   const acText =
     ac !== null && acNat !== null && ac !== acNat
       ? `${ac} (nat ${acNat})`
       : intCell(resource.ac);
+  const sprite = creatureSet(library, resref);
 
   return (
     <>
+      <Section title="Sprite">
+        <SpritePlate
+          label="Sprite"
+          state={sprite ? `${sprite.frames.length} frames` : library ? 'MISSING' : 'NO FOLDER'}
+          file={sprite?.frames[0]?.file ?? null}
+        />
+        {sprite ? (
+          <>
+            <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+              Its first frame is from <span className="font-mono">{sprite.folder}</span>. The extraction does
+              not map creatures to animation codes, so this set is read by the <em>resref</em>{' '}
+              name and never guessed.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenBench('creature', resref)}
+              className="mt-2 rounded-sm border border-line-strong px-2 py-1 text-[11px] text-bone hover:border-brass"
+            >
+              Watch the sprite in the bench
+            </button>
+          </>
+        ) : (
+          <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+            {library ? (
+              <>
+                No <span className="font-mono">{resref}_fN.png</span> set in the frame folder. Point
+                the bench at the folder that holds <span className="font-mono">icons/creatures</span>.
+              </>
+            ) : (
+              <>
+                No frame folder loaded. Use <span className="font-mono">Frame folder</span> in the
+                library rail to point the workbench at the folder that holds{' '}
+                <span className="font-mono">icons/creatures</span>.
+              </>
+            )}
+          </p>
+        )}
+      </Section>
+
       <Section title="Combat">
         <Grid>
           <Field label="HP" value={intCell(resource.hp)} />
@@ -438,10 +514,129 @@ function ItemBody({
   );
 }
 
-function SpellBody({ resource }: { resource: Resource }) {
+function SpellBody({
+  resource,
+  resref,
+  icon,
+  readIcon,
+  iconCoverage,
+  library,
+  onOpenBench,
+}: {
+  resource: Resource;
+  resref: string;
+  icon: RecordIcon | null;
+  readIcon: (pngPath: string) => File | null;
+  iconCoverage: { covered: number; total: number } | null;
+  library: AssetLibrary | null;
+  onOpenBench: (tab: 'spell' | 'creature', resref: string) => void;
+}) {
   const effects = parseEffects(resource.effects_json);
+  const [pick, setPick] = useState(0);
+  const sets = spellSets(library, resref);
+  const links = spellLinks(library, resref);
+  const active = sets[Math.min(pick, Math.max(0, sets.length - 1))]?.set ?? null;
+  const iconFile = icon ? readIcon(icon.pngPath) : null;
+  // The picker belongs to this spell, not to the panel's lifetime.
+  useEffect(() => setPick(0), [resref]);
+
   return (
     <>
+      <Section title="Icon">
+        <SpritePlate label="Plate" state={iconFile ? 'ICON' : 'MISSING'} file={iconFile} />
+        {icon ? (
+          <>
+            <Grid>
+              <Field label="Frame" value={`f${icon.frameIndex}`} />
+              <Field
+                label="Size"
+                value={
+                  icon.width !== null && icon.height !== null
+                    ? `${icon.width}\u00d7${icon.height}`
+                    : '—'
+                }
+              />
+            </Grid>
+            <Field label="PNG" value={icon.pngPath} />
+            {!iconFile && (
+              <p className="mt-1 text-[10px] leading-relaxed text-muted/80">
+                The manifest names this PNG, but the frame folder you picked does not contain it.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-[10px] leading-relaxed text-muted/80">
+            {iconCoverage
+              ? `${iconCoverage.covered.toLocaleString('en-US')} of ${iconCoverage.total.toLocaleString('en-US')} spells in this pack carry a manifest icon.`
+              : 'No manifest icon row names this .spl.'}
+          </p>
+        )}
+      </Section>
+
+      <Section title="Animation">
+        {active ? (
+          <>
+            <MiniPlayer set={active} />
+            {sets.length > 1 && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {sets.map((entry, position) => (
+                  <button
+                    key={`${entry.set.stem}-${position}`}
+                    type="button"
+                    onClick={() => setPick(position)}
+                    aria-pressed={position === pick}
+                    className={cn(
+                      'rounded-sm border px-1.5 py-0.5 font-mono text-[10px]',
+                      position === pick
+                        ? 'border-brass text-bone'
+                        : 'border-line text-muted hover:text-bone',
+                    )}
+                  >
+                    {entry.set.stem}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenBench('spell', resref)}
+                className="rounded-sm border border-line-strong px-2 py-1 text-[11px] text-bone hover:border-brass"
+              >
+                Open in the bench
+              </button>
+              <span className="font-mono text-[9px] text-muted">
+                {sets.length} of {links.length} mapped BAMs drawn
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-[12px] leading-relaxed text-muted">
+              {links.length === 0
+                ? library?.map
+                  ? 'The map has no animation row for this spell.'
+                  : library
+                    ? 'No spell→animation map in this folder.'
+                    : 'No frame folder loaded.'
+                : `The map links ${links.length} BAM${links.length === 1 ? '' : 's'}, but none has frames here.`}
+            </p>
+            {links.length > 0 && (
+              <p className="mt-1 font-mono text-[10px] text-muted">
+                {links.map((link) => link.bam).join(' · ')}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenBench('spell', resref)}
+              className="mt-2 rounded-sm border border-line-strong px-2 py-1 text-[11px] text-bone hover:border-brass"
+            >
+              Open the bench
+            </button>
+          </>
+        )}
+      </Section>
+
       <Section title="Casting">
         <Grid>
           <Field label="Type" value={textCell(resource.type_label)} mono={false} />

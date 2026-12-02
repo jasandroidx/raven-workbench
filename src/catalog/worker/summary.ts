@@ -51,6 +51,14 @@ export function buildSummary(input: SummaryInput): ImportSummary {
                        WHERE i.kind = 'item-inventory' AND i.source_resref = r.resref)`,
       ),
     ),
+    // Spell icons are single-frame manifest rows joined on the .spl the icon draws.
+    spellsCovered: number(
+      db.value(
+        `SELECT COUNT(*) AS n FROM resource r WHERE r.kind = 'spell'
+           AND EXISTS (SELECT 1 FROM icon i
+                       WHERE i.kind = 'spell' AND i.source_resref = r.resref)`,
+      ),
+    ),
   };
 
   const unnamed = {} as ImportSummary['unnamed'];

@@ -194,9 +194,13 @@ function handleRecord(kind: Kind, resref: string): void {
     throw new CatalogError('bad-request', `No ${kind} named ${resref} in this pack.`);
   }
   const nameCount = Number(database.value(nameCountSql(), [kind, kind, resref]) ?? 1);
-  // Icons attach to items only: a spell or creature row has no plate image in this pass.
+  // The manifest draws items and spells; creatures have no plate image in this extraction.
   const icon =
-    kind === 'item' ? pickInventoryFrame(readIcons(database, resref)) : null;
+    kind === 'item'
+      ? pickInventoryFrame(readIcons(database, resref, 'item-inventory'))
+      : kind === 'spell'
+        ? (readIcons(database, resref, 'spell')[0] ?? null)
+        : null;
   post({
     type: 'record',
     record: { resource, nameCount: Math.max(1, nameCount), icon },
@@ -204,8 +208,8 @@ function handleRecord(kind: Kind, resref: string): void {
 }
 
 /** SQL columns are snake_case; the plate and the inspector take the camelCase shape. */
-function readIcons(database: SqlDb, resref: string): RecordIcon[] {
-  return database.select(iconSql(), [resref]).map((row) => ({
+function readIcons(database: SqlDb, resref: string, iconKind: string): RecordIcon[] {
+  return database.select(iconSql(), [iconKind, resref]).map((row) => ({
     pngPath: String(row.png_path ?? ''),
     bamResref: String(row.bam_resref ?? ''),
     frameIndex: Number(row.frame_index ?? 0),

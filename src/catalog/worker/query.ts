@@ -231,11 +231,11 @@ export function recordSql(kind: Kind): string {
     LIMIT 1`;
 }
 
-/** Every inventory frame the manifest lists for one item, in frame order. */
+/** Every manifest frame of one kind for a source file, in frame order. */
 export function iconSql(): string {
   return `SELECT png_path, bam_resref, frame_index, frames, width, height
     FROM icon
-    WHERE kind = 'item-inventory' AND source_resref = ? COLLATE NOCASE
+    WHERE kind = ? AND source_resref = ? COLLATE NOCASE
     ORDER BY frame_index ASC`;
 }
 

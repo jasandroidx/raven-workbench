@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RecordIcon } from '@/catalog/protocol';
 import { cn } from '@/lib/utils';
 import { toNumber, toText } from './format';
@@ -22,6 +22,10 @@ export function ItemPlate({ resource, icon, readIcon }: Props) {
   // A manifest row whose PNG failed to decode is not an `ICON` plate: the diamond is drawn.
   const shown = Boolean(url) && !failed;
   const state = shown ? 'ICON' : content.label === 'No combat data' ? 'MISSING' : 'DERIVED';
+  // Same fit rule as SpritePlate: manifest icons are ~32px, so an integer multiple stays
+  // crisp; an oversized icon is fitted on both axes rather than stretched on one.
+  const fit = icon?.width && icon?.height ? Math.min(128 / icon.width, 128 / icon.height) : 1;
+  const scale = fit >= 1 ? Math.min(4, Math.floor(fit)) : fit;
 
   return (
     <div className="relative mt-3 min-h-[158px] border border-line bg-ink px-3 py-2">
@@ -41,11 +45,9 @@ export function ItemPlate({ resource, icon, readIcon }: Props) {
             onError={onError}
             className="shrink-0 object-contain"
             style={{
-              width: icon?.width ? icon.width * 4 : undefined,
-              height: icon?.height ? icon.height * 4 : undefined,
-              maxWidth: 128,
-              maxHeight: 128,
-              imageRendering: 'pixelated',
+              width: icon?.width ? icon.width * scale : undefined,
+              height: icon?.height ? icon.height * scale : undefined,
+              imageRendering: scale >= 1 ? 'pixelated' : 'auto',
             }}
           />
         ) : (
@@ -98,23 +100,101 @@ function useIconSource(
   pngPath: string | null,
   readIcon: (path: string) => File | null,
 ): { url: string | null; failed: boolean; onError: () => void } {
+  return useFileUrl(pngPath ? readIcon(pngPath) : null);
+}
+
+/**
+ * One File → one blob URL. URLs live until the plate unmounts: revoking the previous
+ * record's URL while its <img> is still mounted makes the browser log a failed load
+ * between paints, and a plated record is only a few KB.
+ */
+function useFileUrl(file: File | null): { url: string | null; failed: boolean; onError: () => void } {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const urls = useRef<Map<File, string>>(new Map());
 
   useEffect(() => {
-    const file = pngPath ? readIcon(pngPath) : null;
+    const cache = urls.current;
+    return () => {
+      for (const value of cache.values()) URL.revokeObjectURL(value);
+      cache.clear();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!file) {
       setUrl(null);
       setFailed(false);
       return;
     }
-    const next = URL.createObjectURL(file);
+    const cache = urls.current;
+    let next = cache.get(file);
+    if (!next) {
+      next = URL.createObjectURL(file);
+      cache.set(file, next);
+    }
     setUrl(next);
     setFailed(false);
-    return () => URL.revokeObjectURL(next);
-  }, [pngPath, readIcon]);
+  }, [file]);
 
   return { url, failed, onError: () => setFailed(true) };
+}
+
+/**
+ * A plate for a record whose image is already known: a spell's manifest icon or a
+ * creature's first sprite frame. The image is drawn at its own size up to 128px; no
+ * frame number is claimed when the frame set is not what supplied it.
+ */
+export function SpritePlate({
+  label,
+  state,
+  file,
+}: {
+  label: string;
+  state: string;
+  file: File | null;
+}) {
+  const { url, failed, onError } = useFileUrl(file);
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const shown = Boolean(url) && !failed;
+  useEffect(() => setNatural(null), [file]);
+  // Icons are 32px art; draw them at an integer multiple so they read on a 128px plate.
+  // A tall or wide frame is fitted on both axes; `max` would stretch it to 128 on one side.
+  const fit = natural ? Math.min(128 / natural.width, 128 / natural.height) : 1;
+  const scale = fit >= 1 ? Math.min(4, Math.floor(fit)) : fit;
+
+  return (
+    <div className="relative mt-3 min-h-[158px] border border-line bg-ink px-3 py-2">
+      <CornerTicks />
+      <div className="flex items-baseline justify-between font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+        <span>{label}</span>
+        <span className={cn(shown ? 'text-brass' : 'text-ember')}>
+          {shown ? state : file ? 'UNDECODED' : state}
+        </span>
+      </div>
+      <div className="mt-1 flex min-h-[128px] items-center justify-center">
+        {shown && url ? (
+          <img
+            src={url}
+            alt=""
+            onError={onError}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+            }}
+            className="max-h-[128px] max-w-[128px] object-contain"
+            style={{
+              width: natural ? natural.width * scale : undefined,
+              height: natural ? natural.height * scale : undefined,
+              imageRendering: 'pixelated',
+            }}
+          />
+        ) : (
+          <DiamondMark />
+        )}
+      </div>
+    </div>
+  );
 }
 
 function DiamondMark() {

@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { libraryCounts, type AssetLibrary } from '@/catalog/assets';
 import type { ImportSummary } from '@/catalog/protocol';
 import { digestShort, intCell } from './format';
 
-type Props = { summary: ImportSummary; onClose: () => void };
+type Props = { summary: ImportSummary; assets: AssetLibrary | null; onClose: () => void };
 
-export function DataNotes({ summary, onClose }: Props) {
+export function DataNotes({ summary, assets, onClose }: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -15,6 +16,7 @@ export function DataNotes({ summary, onClose }: Props) {
   }, [onClose]);
 
   const { gaps, normalization, counts, unnamed, duplicateNames } = summary;
+  const assetCounts = libraryCounts(assets);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-ink/70" role="presentation">
@@ -94,6 +96,10 @@ export function DataNotes({ summary, onClose }: Props) {
               label="Items with an inventory icon"
               value={`${intCell(summary.icons.itemsCovered)} / ${intCell(counts.item)}`}
             />
+            <Row
+              label="Spells with a manifest icon"
+              value={`${intCell(summary.icons.spellsCovered)} / ${intCell(counts.spell)}`}
+            />
             <Row label="Icon manifest rows" value={intCell(summary.icons.rows)} />
             <Row
               label="Unnamed"
@@ -110,6 +116,29 @@ export function DataNotes({ summary, onClose }: Props) {
             <p className="pt-1 text-[10px] text-muted/80">
               Icons join on the manifest's source file (the .itm), not its resref, which is the BAM
               name.
+            </p>
+          </Block>
+
+          <Block title="Assets">
+            <Row label="Frame sets indexed" value={intCell(assetCounts.sets)} />
+            <Row label="Frame PNGs in those sets" value={intCell(assetCounts.frames)} />
+            <Row label="Image files in the pick" value={intCell(assetCounts.images)} />
+            <Row
+              label="Spell→animation map"
+              value={
+                assets?.map
+                  ? `${assets.map.fileName} · ${assets.map.rows.toLocaleString('en-US')} rows · ${assets.map.links.size.toLocaleString('en-US')} spells`
+                  : 'not supplied'
+              }
+            />
+            <p className="pt-1 text-[10px] text-muted/80">
+              Frames are read from the folder you pick as{' '}
+              <span className="font-mono">&lt;BAM&gt;_f0.png</span>,{' '}
+              <span className="font-mono">&lt;BAM&gt;_f1.png</span>, … The icon folders{' '}
+              <span className="font-mono">items/</span> and <span className="font-mono">spells/</span>{' '}
+              are plate art, not animation. The map is recognised by its columns, not its file
+              name; without it, spells show their icon and say the animation is unmapped. PNG bytes
+              are never copied into the database or this repository.
             </p>
           </Block>
 

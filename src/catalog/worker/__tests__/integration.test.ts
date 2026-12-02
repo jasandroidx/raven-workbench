@@ -50,6 +50,7 @@ describe.skipIf(!available)('real extraction', () => {
         rows: 3792,
         inventorySources: 1112,
         itemsCovered: 1112,
+        spellsCovered: 332,
       });
       expect(summary.files.find((file) => file.role === 'icon')?.rowsImported).toBe(3792);
       expect(summary.pack.game).toBe('bg2');
@@ -97,6 +98,14 @@ describe.skipIf(!available)('real extraction', () => {
           })),
         )?.frameIndex,
       ).toBe(1);
+
+      // Spell icons join on the `.spl` the manifest draws, and stay single-frame.
+      const spellIcon = db.select(
+        "SELECT frame_index, png_path FROM icon WHERE kind = 'spell' AND source_resref = 'KELDORN'",
+      );
+      expect(spellIcon).toHaveLength(1);
+      expect(spellIcon[0].frame_index).toBe(0);
+      expect(String(spellIcon[0].png_path)).toMatch(/^spells\/.*\.png$/);
 
       const hits = db.value(
         "SELECT COUNT(*) FROM resource WHERE id IN (SELECT rowid FROM resource_fts WHERE resource_fts MATCH '\"drag\"*')",

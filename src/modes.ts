@@ -1,9 +1,10 @@
-export const MODES = ['Browse', 'Connect', 'Compare', 'Author', 'Play', 'Collaborate'] as const;
+export const MODES = ['Browse', 'Bench', 'Connect', 'Compare', 'Author', 'Play', 'Collaborate'] as const;
 
 export type Mode = (typeof MODES)[number];
 
 export const MODE_NOTE: Record<Mode, string> = {
   Browse: '',
+  Bench: '',
   Connect: 'Relationship mapping is a later milestone; nothing here is connected yet.',
   Compare: 'Side-by-side comparison is a later milestone; no comparison has been run.',
   Author: 'Authoring is a later milestone; this build cannot write a creature or an item.',

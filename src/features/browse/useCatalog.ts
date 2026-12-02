@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CatalogClient, type RecordResponse } from '@/catalog/client';
+import {
+  buildLibrary,
+  emptyLibrary,
+  findSpellAnimationMap,
+  mergeLibraries,
+  withMap,
+  type AssetLibrary,
+} from '@/catalog/assets';
 import { installPerf } from '@/catalog/perf';
 import type {
   ImportSummary,
@@ -20,6 +28,11 @@ export type CatalogHandle = {
   progress: ImportProgressState | null;
   importError: string | null;
   loadFiles: (files: File[]) => Promise<void>;
+  /**
+   * Index a second folder for frames and the spell→animation map, without re-importing.
+   * The card can be mounted after the CSVs, or hold the frames while the CSVs stay put.
+   */
+  loadAssetFiles: (files: File[]) => Promise<void>;
   query: (request: Omit<QueryRequest, 'queryId'>) => Promise<QueryResponse | null>;
   loadRecord: (kind: Kind, resref: string) => Promise<RecordResponse | null>;
   /**
@@ -28,15 +41,20 @@ export type CatalogHandle = {
    * one, and nothing is copied into the database or the repository.
    */
   readIcon: (pngPath: string) => File | null;
+  /** Frame sets, icon paths and the spell map found in the folders picked so far. */
+  library: AssetLibrary | null;
 };
 
 export function useCatalog(): CatalogHandle {
   const clientRef = useRef<CatalogClient | null>(null);
-  const querySequence = useRef(0);
   const recordSequence = useRef(0);
-  const iconFiles = useRef<Map<string, File>>(new Map());
+  const libraryRef = useRef<AssetLibrary | null>(null);
+  const packLibrary = useRef<AssetLibrary | null>(null);
+  /** Frames/map picked separately from the CSVs; survives a pack reload. */
+  const extraLibrary = useRef<AssetLibrary | null>(null);
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [library, setLibrary] = useState<AssetLibrary | null>(null);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<ImportProgressState | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -56,13 +74,19 @@ export function useCatalog(): CatalogHandle {
   const loadFiles = useCallback(async (files: File[]) => {
     const client = clientRef.current;
     if (!client) return;
-    iconFiles.current = collectIconFiles(files);
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
     const csvOnly = files.filter((file) => /\.csv$/i.test(file.name) || /\.csv$/i.test(file.webkitRelativePath));
     const candidates = csvOnly.length > 0 ? csvOnly : files;
     if (candidates.length === 0) return;
+    const texts = await readMapCandidates(files);
+    const built = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+    packLibrary.current = built;
+    // Re-importing the CSVs must not throw away the card folder picked for its frames.
+    const merged = mergeLibraries(built, extraLibrary.current ?? emptyLibrary());
+    libraryRef.current = merged;
+    setLibrary(merged);
     setImporting(true);
     setImportError(null);
     setProgress(null);
@@ -84,18 +108,26 @@ export function useCatalog(): CatalogHandle {
     }
   }, []);
 
+  const loadAssetFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    const texts = await readMapCandidates(files);
+    const extra = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+    // A second pick adds to the first: icons/ and parsed/ can be separate folders, in
+    // either order, and neither replaces the other.
+    const extras = mergeLibraries(extraLibrary.current ?? emptyLibrary(), extra);
+    extraLibrary.current = extras;
+    const merged = mergeLibraries(packLibrary.current ?? emptyLibrary(), extras);
+    libraryRef.current = merged;
+    setLibrary(merged);
+  }, []);
+
   const query = useCallback(async (request: Omit<QueryRequest, 'queryId'>) => {
     const client = clientRef.current;
     if (!client) return null;
-    const sequence = ++querySequence.current;
-    try {
-      const response = await client.query(request);
-      if (sequence !== querySequence.current) return null;
-      return response;
-    } catch (error) {
-      if (error instanceof Error && error.message === 'superseded') return null;
-      throw error;
-    }
+    // Different views (Browse facets, the bench catalog) query concurrently; a view's
+    // own effect guard discards its stale result. Dropping here made a query started by
+    // another view resolve to null, which left the bench loading forever.
+    return client.query(request);
   }, []);
 
   /**
@@ -112,28 +144,48 @@ export function useCatalog(): CatalogHandle {
   }, []);
 
   const readIcon = useCallback((pngPath: string) => {
-    return iconFiles.current.get(iconPathKey(pngPath)) ?? null;
+    return libraryRef.current?.icons.get(iconPathKey(pngPath)) ?? null;
   }, []);
 
-  return { summary, importing, progress, importError, loadFiles, query, loadRecord, readIcon };
+  return {
+    summary,
+    library,
+    importing,
+    progress,
+    importError,
+    loadFiles,
+    loadAssetFiles,
+    query,
+    loadRecord,
+    readIcon,
+  };
 }
 
 function iconPathKey(path: string): string {
   return path.replace(/\\/g, '/').toLowerCase();
 }
 
+function assetInputs(files: File[]): { path: string; file: File }[] {
+  return files.map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+}
+
 /**
- * The manifest's `png` column is relative to the icon folder (`items/ISW1H01_f1.png`),
- * while the picker reports `baldur/icons/items/ISW1H01_f1.png`. Key both spellings, and
- * key every file rather than filtering by extension: the manifest already named the file.
+ * The map is a CSV, but not every CSV is the map: read the first 512 bytes and only the
+ * file whose header carries both resref columns is read in full. PNGs are skipped by
+ * type because there are thousands and they cannot be the map; among the remaining files
+ * the header decides, so a renamed .txt map still works. A 1 MB creatures.csv is never
+ * decoded twice.
  */
-function collectIconFiles(files: File[]): Map<string, File> {
-  const byPath = new Map<string, File>();
+async function readMapCandidates(
+  files: File[],
+): Promise<{ path: string; text: string }[]> {
+  const out: { path: string; text: string }[] = [];
   for (const file of files) {
-    const path = iconPathKey(file.webkitRelativePath || file.name);
-    byPath.set(path, file);
-    const marker = path.lastIndexOf('icons/');
-    if (marker >= 0) byPath.set(path.slice(marker + 'icons/'.length), file);
+    if (/\.png$/i.test(file.name)) continue;
+    if (file.size > 8 * 1024 * 1024) continue;
+    const head = await file.slice(0, 512).text();
+    if (!/spell_resref/i.test(head) || !/bam_resref/i.test(head)) continue;
+    out.push({ path: file.webkitRelativePath || file.name, text: await file.text() });
   }
-  return byPath;
+  return out;
 }

@@ -1,4 +1,4 @@
-import { Diamond, Hexagon, Play, Sparkles } from 'lucide-react';
+import { Diamond, Hexagon, Images, Play, Sparkles } from 'lucide-react';
 import type { ImportSummary, Kind } from '@/catalog/protocol';
 import { KIND_PLURAL, shortCount } from './format';
 import { cn } from '@/lib/utils';
@@ -7,6 +7,9 @@ type Props = {
   kind: Kind;
   onKind: (kind: Kind) => void;
   summary: ImportSummary | null;
+  /** Frame sets indexed from the folders picked so far; null before any pick. */
+  frameCount: number | null;
+  onChooseAssets: () => void;
 };
 
 const PRIMARY: Kind[] = ['creature', 'item', 'spell'];
@@ -18,7 +21,7 @@ const ICONS: Record<Kind, typeof Hexagon> = {
   animation: Play,
 };
 
-export function LibraryRail({ kind, onKind, summary }: Props) {
+export function LibraryRail({ kind, onKind, summary, frameCount, onChooseAssets }: Props) {
   const counts = summary?.counts ?? null;
 
   const row = (item: Kind, secondary = false) => {
@@ -59,9 +62,27 @@ export function LibraryRail({ kind, onKind, summary }: Props) {
       <div className="my-2 border-t border-line" />
       {row('animation', true)}
       <p className="mt-2 px-2 text-[10px] leading-snug text-muted/80">
-        Animations come from the manifest only. Frames live outside this repo and the BAMC
+        Manifest rows only; frames are read from the folder you point the bench at. BAMC
         signatures are unverified.
       </p>
+      <div className="mt-3 border-t border-line px-2 pt-3">
+        <button
+          type="button"
+          onClick={onChooseAssets}
+          className="flex w-full items-center gap-2 rounded-sm border border-line-strong px-2 py-1.5 text-left text-[11px] text-bone hover:border-brass"
+          title="Choose the folder that holds icons/creatures, icons/spells and the spell map"
+        >
+          <Images size={13} aria-hidden className="shrink-0 text-muted" />
+          <span className="flex-1">Frame folder</span>
+          <span className="font-mono tabular-nums text-muted">
+            {frameCount === null ? '—' : frameCount.toLocaleString('en-US')}
+          </span>
+        </button>
+        <p className="mt-1.5 text-[10px] leading-snug text-muted/80">
+          The folder that holds <span className="font-mono">icons/</span> and{' '}
+          <span className="font-mono">parsed/spell_animations.csv</span>.
+        </p>
+      </div>
     </div>
   );
 }
