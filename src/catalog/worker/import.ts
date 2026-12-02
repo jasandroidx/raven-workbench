@@ -9,7 +9,7 @@ import { DDL, SCHEMA_VERSION } from './schema';
 import { buildSummary } from './summary';
 import { runInTransaction, type SqlDb } from './sqlite';
 
-export type ProgressPhase = 'parsing' | 'inserting' | 'indexing';
+export type ProgressPhase = 'parsing' | 'hashing' | 'inserting' | 'indexing';
 
 export type ImportProgress = (phase: ProgressPhase, done: number, total: number) => void;
 
@@ -77,8 +77,15 @@ export async function importPack(
   });
   const parseMs = performance.now() - parseStart;
 
+  onProgress('hashing', 0, files.length);
+  let hashed = 0;
   const hashes = await Promise.all(
-    files.map(async (file) => ({ name: file.name, sha256: await sha256Hex(file.bytes) })),
+    files.map(async (file) => {
+      const sha256 = await sha256Hex(file.bytes);
+      hashed += 1;
+      onProgress('hashing', hashed, files.length);
+      return { name: file.name, sha256 };
+    }),
   );
   const shaByName = new Map(hashes.map((entry) => [entry.name, entry.sha256]));
   const digest = await packDigest(hashes);
@@ -88,6 +95,7 @@ export async function importPack(
 
   const insertStart = performance.now();
   let nextId = 1;
+  const totalRows = parsed.files.reduce((sum, file) => sum + file.rows.length, 0);
 
   runInTransaction(db, () => {
     const packStatement = db.prepare(PACK_INSERT);
@@ -122,16 +130,23 @@ export async function importPack(
     }
     fileStatement.finalize();
 
+    onProgress('inserting', 0, totalRows);
+    let inserted = 0;
     for (const file of parsed.files) {
       for (const record of file.rows) {
         if (record.kind === 'icon') {
           insertIcon(db, identity.id, record);
-          continue;
+        } else {
+          insertRecord(db, identity.id, nextId, record);
+          nextId += 1;
         }
-        insertRecord(db, identity.id, nextId, record);
-        nextId += 1;
+        inserted += 1;
+        // 20 updates for a 4,000-row pack: enough to move, few enough not to flood
+        // the main thread while the transaction is open.
+        if (inserted % 200 === 0) onProgress('inserting', inserted, totalRows);
       }
     }
+    onProgress('inserting', totalRows, totalRows);
   });
   const insertMs = performance.now() - insertStart;
 
@@ -140,6 +155,8 @@ export async function importPack(
   // to save time on an import that already fits its budget. The lazy retry below stays as
   // a safety net for a database built without this step.
   const indexStart = performance.now();
+  // Both index builds are one SQL statement each; there is no row counter to report.
+  onProgress('indexing', 0, 0);
   db.exec(`INSERT INTO resource_fts(resource_fts) VALUES('rebuild')`);
   db.exec(`INSERT INTO resource_tri(resource_tri) VALUES('rebuild')`);
   const indexMs = performance.now() - indexStart;

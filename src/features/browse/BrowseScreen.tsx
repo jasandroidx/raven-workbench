@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { FolderOpen, Loader2 } from 'lucide-react';
 import type { RecordResponse } from '@/catalog/client';
 import { libraryCounts } from '@/catalog/assets';
 import {
@@ -24,7 +24,7 @@ import { ResultTable } from './ResultTable';
 import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
 import { KIND_PLURAL } from './format';
-import { useCatalog } from './useCatalog';
+import { useCatalog, type CatalogHandle } from './useCatalog';
 import { readUrl, writeUrl } from './url-state';
 
 type State = {
@@ -130,12 +130,26 @@ export function BrowseScreen() {
   const [recordLoading, setRecordLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [benchRequest, setBenchRequest] = useState<BenchRequest>(null);
+  const [showLoad, setShowLoad] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
   // `useCatalog` returns a fresh handle object each render, so effects must depend
   // on its stable members rather than the handle itself or they re-run forever.
   const { summary, query, loadRecord } = catalog;
   const closeRecord = () => dispatch({ type: 'select', resref: null });
+
+  // A big folder can spend seconds walking files before any bytes are read. Show the
+  // strip only after a moment of real work, so a fast pick does not flash it.
+  const busy = catalog.importing || catalog.assetProgress !== null;
+  useEffect(() => {
+    if (!busy) {
+      setShowLoad(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowLoad(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+  const loadState = loadPhase(catalog);
 
   useEffect(() => {
     for (const input of [fileInput.current, assetInput.current]) {
@@ -319,6 +333,11 @@ export function BrowseScreen() {
         onChooseAssets={() => assetInput.current?.click()}
       />
 
+      {/* The empty-pack card carries its own progress bar; do not stack a second one. */}
+      {showLoad && loadState && !(!summary && state.mode === 'Browse' && catalog.importing) && (
+        <LoadingStrip {...loadState} />
+      )}
+
       {state.mode === 'Bench' ? (
         <BenchScreen
           library={catalog.library}
@@ -474,6 +493,66 @@ export function BrowseScreen() {
           onClose={() => setNotesOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+type LoadPhase = { label: string; done: number; total: number };
+
+/** What the strip says while a folder is walked, indexed, or imported. */
+function loadPhase(catalog: CatalogHandle): LoadPhase | null {
+  if (catalog.assetProgress) {
+    const { phase, done, total } = catalog.assetProgress;
+    return {
+      label: phase === 'scanning' ? 'Reading the folder' : 'Indexing frames',
+      done,
+      total,
+    };
+  }
+  if (!catalog.importing) return null;
+  const labels: Record<string, string> = {
+    parsing: 'Parsing CSVs',
+    hashing: 'Fingerprinting files',
+    inserting: 'Writing the catalog',
+    indexing: 'Indexing search',
+  };
+  return {
+    label: catalog.progress ? labels[catalog.progress.phase] : 'Preparing the import',
+    done: catalog.progress?.done ?? 0,
+    total: catalog.progress?.total ?? 0,
+  };
+}
+
+function LoadingStrip({ label, done, total }: LoadPhase) {
+  const pct = total > 0 ? Math.min(100, (done / total) * 100) : null;
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={total > 0 ? total : undefined}
+      aria-valuenow={total > 0 ? Math.min(done, total) : undefined}
+      aria-live="polite"
+      className="flex h-7 shrink-0 items-center gap-3 border-b border-line bg-cabinet px-4"
+    >
+      <Loader2 size={11} className="shrink-0 animate-spin text-brass" aria-hidden />
+      <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-brass">
+        {label}
+      </span>
+      <div className="relative h-0.5 min-w-0 flex-1 overflow-hidden bg-line">
+        <div
+          className={cn(
+            'h-full bg-brass transition-[width] duration-200',
+            pct === null && 'w-1/3 animate-pulse',
+          )}
+          style={pct === null ? undefined : { width: `${pct}%` }}
+        />
+      </div>
+      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
+        {total > 0
+          ? `${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`
+          : 'working…'}
+      </span>
     </div>
   );
 }

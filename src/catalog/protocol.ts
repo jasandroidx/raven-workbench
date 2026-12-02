@@ -138,7 +138,7 @@ export type ImportSummary = {
 };
 
 export type WorkerResponse =
-  | { type: 'progress'; phase: 'parsing' | 'inserting' | 'indexing'; done: number; total: number }
+  | { type: 'progress'; phase: 'parsing' | 'hashing' | 'inserting' | 'indexing'; done: number; total: number }
   | { type: 'imported'; summary: ImportSummary }
   | { type: 'failed'; error: WorkerError }
   | { type: 'rows'; response: QueryResponse }

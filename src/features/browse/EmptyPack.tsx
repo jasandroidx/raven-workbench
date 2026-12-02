@@ -10,6 +10,7 @@ type Props = {
 
 const PHASE_COPY: Record<string, string> = {
   parsing: 'Reading CSV files',
+  hashing: 'Fingerprinting files',
   inserting: 'Writing the catalog',
   indexing: 'Indexing for search',
 };
@@ -39,9 +40,11 @@ export function EmptyPack({ onChooseFolder, importing, progress, error }: Props)
                 {progress ? `${progress.done} / ${progress.total}` : '—'}
               </span>
             </div>
-            <div className="mt-2 h-0.5 w-full bg-line">
+            <div className="mt-2 h-1 w-full bg-line">
               <div
-                className="h-0.5 bg-brass transition-[width] duration-150"
+                className={`h-1 bg-brass transition-[width] duration-150 ${
+                  progress && progress.total > 0 ? '' : 'animate-pulse'
+                }`}
                 style={{
                   width: progress && progress.total > 0
                     ? `${Math.min(100, (progress.done / progress.total) * 100)}%`

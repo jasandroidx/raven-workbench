@@ -17,7 +17,14 @@ import type {
 } from '@/catalog/protocol';
 
 export type ImportProgressState = {
-  phase: 'parsing' | 'inserting' | 'indexing';
+  phase: 'parsing' | 'hashing' | 'inserting' | 'indexing';
+  done: number;
+  total: number;
+};
+
+/** Progress before the worker sees the folder: walking files, then indexing paths. */
+export type AssetProgressState = {
+  phase: 'scanning' | 'indexing';
   done: number;
   total: number;
 };
@@ -26,6 +33,8 @@ export type CatalogHandle = {
   summary: ImportSummary | null;
   importing: boolean;
   progress: ImportProgressState | null;
+  /** Set while a picked frame/assets folder is being walked and indexed. */
+  assetProgress: AssetProgressState | null;
   importError: string | null;
   loadFiles: (files: File[]) => Promise<void>;
   /**
@@ -57,6 +66,7 @@ export function useCatalog(): CatalogHandle {
   const [library, setLibrary] = useState<AssetLibrary | null>(null);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<ImportProgressState | null>(null);
+  const [assetProgress, setAssetProgress] = useState<AssetProgressState | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,17 +90,24 @@ export function useCatalog(): CatalogHandle {
     const csvOnly = files.filter((file) => /\.csv$/i.test(file.name) || /\.csv$/i.test(file.webkitRelativePath));
     const candidates = csvOnly.length > 0 ? csvOnly : files;
     if (candidates.length === 0) return;
-    const texts = await readMapCandidates(files);
-    const built = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
-    packLibrary.current = built;
-    // Re-importing the CSVs must not throw away the card folder picked for its frames.
-    const merged = mergeLibraries(built, extraLibrary.current ?? emptyLibrary());
-    libraryRef.current = merged;
-    setLibrary(merged);
-    setImporting(true);
     setImportError(null);
-    setProgress(null);
+    setAssetProgress({ phase: 'scanning', done: 0, total: files.length });
     try {
+      await nextPaint();
+      const texts = await readMapCandidates(files, (done, total) =>
+        setAssetProgress({ phase: 'scanning', done, total }),
+      );
+      setAssetProgress({ phase: 'indexing', done: 0, total: files.length });
+      await nextPaint();
+      const built = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+      packLibrary.current = built;
+      // Re-importing the CSVs must not throw away the card folder picked for its frames.
+      const merged = mergeLibraries(built, extraLibrary.current ?? emptyLibrary());
+      libraryRef.current = merged;
+      setLibrary(merged);
+      setAssetProgress(null);
+      setImporting(true);
+      setProgress(null);
       const payload = await Promise.all(
         candidates.map(async (file) => ({
           name: file.webkitRelativePath || file.name,
@@ -103,6 +120,7 @@ export function useCatalog(): CatalogHandle {
       setSummary(null);
       setImportError(error instanceof Error ? error.message : String(error));
     } finally {
+      setAssetProgress(null);
       setImporting(false);
       setProgress(null);
     }
@@ -110,15 +128,28 @@ export function useCatalog(): CatalogHandle {
 
   const loadAssetFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
-    const texts = await readMapCandidates(files);
-    const extra = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
-    // A second pick adds to the first: icons/ and parsed/ can be separate folders, in
-    // either order, and neither replaces the other.
-    const extras = mergeLibraries(extraLibrary.current ?? emptyLibrary(), extra);
-    extraLibrary.current = extras;
-    const merged = mergeLibraries(packLibrary.current ?? emptyLibrary(), extras);
-    libraryRef.current = merged;
-    setLibrary(merged);
+    setImportError(null);
+    setAssetProgress({ phase: 'scanning', done: 0, total: files.length });
+    try {
+      await nextPaint();
+      const texts = await readMapCandidates(files, (done, total) =>
+        setAssetProgress({ phase: 'scanning', done, total }),
+      );
+      setAssetProgress({ phase: 'indexing', done: 0, total: files.length });
+      await nextPaint();
+      const extra = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+      // A second pick adds to the first: icons/ and parsed/ can be separate folders, in
+      // either order, and neither replaces the other.
+      const extras = mergeLibraries(extraLibrary.current ?? emptyLibrary(), extra);
+      extraLibrary.current = extras;
+      const merged = mergeLibraries(packLibrary.current ?? emptyLibrary(), extras);
+      libraryRef.current = merged;
+      setLibrary(merged);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setAssetProgress(null);
+    }
   }, []);
 
   const query = useCallback(async (request: Omit<QueryRequest, 'queryId'>) => {
@@ -152,6 +183,7 @@ export function useCatalog(): CatalogHandle {
     library,
     importing,
     progress,
+    assetProgress,
     importError,
     loadFiles,
     loadAssetFiles,
@@ -178,9 +210,18 @@ function assetInputs(files: File[]): { path: string; file: File }[] {
  */
 async function readMapCandidates(
   files: File[],
+  onProgress?: (done: number, total: number) => void,
 ): Promise<{ path: string; text: string }[]> {
   const out: { path: string; text: string }[] = [];
+  let last = 0;
+  let done = 0;
   for (const file of files) {
+    done += 1;
+    const now = performance.now();
+    if (onProgress && (done === files.length || now - last > 80)) {
+      last = now;
+      onProgress(done, files.length);
+    }
     if (/\.png$/i.test(file.name)) continue;
     if (file.size > 8 * 1024 * 1024) continue;
     const head = await file.slice(0, 512).text();
@@ -188,4 +229,9 @@ async function readMapCandidates(
     out.push({ path: file.webkitRelativePath || file.name, text: await file.text() });
   }
   return out;
+}
+
+/** Let React paint the progress bar before a synchronous index pass. */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }

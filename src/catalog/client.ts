@@ -14,7 +14,7 @@ import type {
 } from './protocol';
 
 type ImportProgress = {
-  phase: 'parsing' | 'inserting' | 'indexing';
+  phase: 'parsing' | 'hashing' | 'inserting' | 'indexing';
   done: number;
   total: number;
 };
