@@ -60,6 +60,15 @@ ingested). The browser reads those files, builds an in-memory SQLite database in
 shows a digest of exactly what it read. Nothing is uploaded and no database is written to disk;
 a reload means picking the folder again.
 
+### On the tailnet
+
+The dev server is published to the tailnet at `https://boydscomp.tail20a090.ts.net:8443`
+(tailnet only) by `tailscale serve --https=8443 http://127.0.0.1:5173`. The mapping survives
+reboots; the server does not, so restart it with `npm run dev`. `vite.config.ts` allows that
+MagicDNS host and pins port 5173, so a renamed node or a busy port fails loudly instead of
+serving something else. Reference data stays local: another device loads the UI, but supplies
+its own folder, and Android cannot pick a directory at all.
+
 `npm test` runs the unit tests plus a real-extraction test when `~/Downloads/baldur` exists;
 `npm run test:bam` runs the read-only BAMC checker's fixtures; `npm run bench:fts` reproduces
 the import/query numbers in `docs/PHASE-1.md` §2.
