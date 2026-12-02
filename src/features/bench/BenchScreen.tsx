@@ -330,7 +330,12 @@ export function BenchScreen({
       </div>
 
       {assetPick && (
-        <div className="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line bg-cabinet px-4 py-1.5 text-[10px]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-col gap-0.5 border-b border-line bg-cabinet px-4 py-1.5 text-[10px]"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="shrink-0 font-mono uppercase tracking-[0.14em] text-brass">
             Frame pick
           </span>
@@ -352,6 +357,13 @@ export function BenchScreen({
           >
             ×
           </button>
+          </div>
+          {assetPick.sets === 0 && (
+            <p className="font-mono text-[9px] text-muted">
+              No &lt;BAM&gt;_fN.png under this pick. Frames usually sit in icons/creatures or
+              art/creatures, with the map in parsed/.
+            </p>
+          )}
         </div>
       )}
 

@@ -36,8 +36,7 @@ export type AssetPickCounts = {
   frames: number;
   /** PNG files in the pick. Not the icon lookup's key count, which is larger. */
   images: number;
-  files: number;
-  map: { rows: number; spells: number } | null;
+  map: { spells: number } | null;
 };
 
 /** A receipt plus the folder it came from, for the Bench's strip. */
@@ -175,8 +174,7 @@ export function useCatalog(): CatalogHandle {
         sets: counts.sets,
         frames: counts.frames,
         images: counts.images,
-        files: counts.files,
-        map: extra.map ? { rows: extra.map.rows, spells: extra.map.links.size } : null,
+        map: extra.map ? { spells: extra.map.links.size } : null,
       };
     } catch (error) {
       setImportError(error instanceof Error ? error.message : String(error));

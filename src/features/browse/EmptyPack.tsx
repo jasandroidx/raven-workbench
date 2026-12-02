@@ -3,8 +3,11 @@ import {
   REQUIRED_COLUMNS,
   ROLE_LABEL,
   ROLE_ORDER,
+  basename,
   type PackCandidate,
   type PickDiscovery,
+  type RoleConflict,
+  type RoleKey,
 } from '@/catalog/discover';
 import { cn } from '@/lib/utils';
 import type { ImportProgressState } from './useCatalog';
@@ -15,11 +18,11 @@ type Props = {
   importing: boolean;
   progress: ImportProgressState | null;
   error: string | null;
-  /** What the last pick turned up when it was not a whole pack. */
+  /** What the last pick turned up; null before the first pick. */
   discovery: PickDiscovery | null;
   /** The folder the workbench chose for the import in progress. */
-  detected: { root: string; label: string } | null;
-  /** True when a pack is already loaded and this card is a failed re-pick. */
+  detected: { root: string; label: string; icons: boolean } | null;
+  /** True when a pack is already loaded and this card is a re-pick. */
   hasPack: boolean;
   /** Return to the loaded pack; null when there is nothing to return to. */
   onDismiss: (() => void) | null;
@@ -44,6 +47,12 @@ export function EmptyPack({
   onDismiss,
 }: Props) {
   const complete = discovery?.candidates.filter((candidate) => candidate.complete) ?? [];
+  // Every complete folder is choosable; a couple of partial ones explain the near misses.
+  const shown = discovery
+    ? [...complete, ...discovery.candidates.filter((candidate) => !candidate.complete).slice(0, 2)]
+    : [];
+  const hidden = (discovery?.candidates.length ?? 0) - shown.length;
+  const foundNothing = Boolean(discovery) && (discovery?.candidates.length ?? 0) === 0;
   const title = importing
     ? detected
       ? `Reading ${detected.label || 'the pack'}`
@@ -51,12 +60,14 @@ export function EmptyPack({
     : complete.length > 1
       ? `Found ${complete.length} packs`
       : discovery
-        ? 'Found part of a pack'
+        ? foundNothing
+          ? 'No record file here'
+          : 'Found part of a pack'
         : 'Choose your data folder';
 
   return (
-    <div className="flex h-full items-center justify-center p-8">
-      <div className="w-[520px] max-w-full border border-line bg-cabinet p-6">
+    <div className="flex h-full items-center justify-center overflow-auto p-8">
+      <div className="my-auto w-[520px] max-w-full border border-line bg-cabinet p-6">
         <p className="text-[10px] uppercase tracking-[0.16em] text-muted">
           {hasPack ? 'Pack not replaced' : 'No pack loaded'}
         </p>
@@ -68,8 +79,11 @@ export function EmptyPack({
               {detected ? (
                 <>
                   Found it in{' '}
-                  <span className="font-mono text-[11px] text-bone">{detected.root || detected.label}</span>
-                  {' '}— importing the four record files and the icon manifest.
+                  <span className="font-mono text-[11px] text-bone">
+                    {detected.root || detected.label}
+                  </span>{' '}
+                  — importing the four record files
+                  {detected.icons ? ' and the icon manifest' : ' (no icon manifest in this folder)'}.
                 </>
               ) : (
                 'Reading the folder you picked and building the catalog in a worker.'
@@ -82,7 +96,17 @@ export function EmptyPack({
                   {progress ? `${progress.done} / ${progress.total}` : '—'}
                 </span>
               </div>
-              <div className="mt-2 h-1 w-full bg-line">
+              <div
+                role="progressbar"
+                aria-label={progress ? PHASE_COPY[progress.phase] : 'Preparing the import'}
+                aria-valuemin={0}
+                aria-valuemax={progress && progress.total > 0 ? progress.total : undefined}
+                aria-valuenow={
+                  progress && progress.total > 0 ? Math.min(progress.done, progress.total) : undefined
+                }
+                aria-live="polite"
+                className="mt-2 h-1 w-full bg-line"
+              >
                 <div
                   className={`h-1 bg-brass transition-[width] duration-150 ${
                     progress && progress.total > 0 ? '' : 'animate-pulse'
@@ -98,30 +122,35 @@ export function EmptyPack({
           </>
         ) : (
           <>
-            <p className="mt-3 text-[12px] leading-relaxed text-muted">
-              {discovery ? (
-                <>
-                  <span className="font-mono text-[11px] text-bone">
-                    {discovery.pick || 'The folder you picked'}
-                  </span>{' '}
-                  holds {discovery.best ? 4 - discovery.best.missing.length : 0} of the 4 record
-                  files. The workbench reads the CSV headers inside a pick, so the pack does not
-                  have to be the folder you start from — but it does have to be inside it.
-                  {hasPack && ' The pack you already loaded is still in place.'}
-                </>
-              ) : (
-                <>
-                  Pick any folder at or above the pack — Downloads, the extraction root, or the
-                  pack itself. The workbench reads the CSV headers inside it, finds the folder
-                  holding the four record files, and imports only those plus the icon manifest.
-                  Nothing is uploaded.
-                </>
-              )}
-            </p>
+            {foundNothing && discovery ? (
+              <ZeroCandidateCopy discovery={discovery} />
+            ) : (
+              <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                {discovery ? (
+                  <>
+                    <span className="font-mono text-[11px] text-bone">
+                      {discovery.pick || 'The folder you picked'}
+                    </span>{' '}
+                    holds {discovery.best ? Object.keys(discovery.best.roles).length : 0} of the 4
+                    record files. The workbench reads the CSV headers inside a pick, so the pack
+                    does not have to be the folder you start from — but it does have to be inside
+                    it.
+                    {hasPack && ' The pack you already loaded is still in place.'}
+                  </>
+                ) : (
+                  <>
+                    Pick any folder at or above the pack — Downloads, the extraction root, or the
+                    pack itself. The workbench reads the CSV headers inside it, finds the folder
+                    holding the four record files, and imports only those plus the icon manifest.
+                    Nothing is uploaded.
+                  </>
+                )}
+              </p>
+            )}
 
-            {discovery && (
+            {discovery && shown.length > 0 && (
               <div className="mt-4 space-y-2">
-                {discovery.candidates.slice(0, 3).map((candidate) => (
+                {shown.map((candidate) => (
                   <CandidateRow
                     key={candidate.root || '.'}
                     candidate={candidate}
@@ -130,6 +159,12 @@ export function EmptyPack({
                     onUse={() => onUseCandidate(candidate.root)}
                   />
                 ))}
+                {hidden > 0 && (
+                  <p className="text-[10px] text-muted">
+                    {hidden} more folder{hidden === 1 ? '' : 's'} in this pick — choose a narrower
+                    folder to see {hidden === 1 ? 'it' : 'them'}.
+                  </p>
+                )}
               </div>
             )}
 
@@ -173,6 +208,37 @@ export function EmptyPack({
   );
 }
 
+/** The pick had no role CSV at all: say what it *did* have, and what is needed. */
+function ZeroCandidateCopy({ discovery }: { discovery: PickDiscovery }) {
+  const { scan } = discovery;
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-[12px] leading-relaxed text-muted">
+        Read {scan.readable.toLocaleString('en-US')} file header
+        {scan.readable === 1 ? '' : 's'} across {scan.files.toLocaleString('en-US')} file
+        {scan.files === 1 ? '' : 's'} in{' '}
+        <span className="font-mono text-[11px] text-bone">
+          {discovery.pick || 'the picked folder'}
+        </span>
+        . None carries the creature, item, spell and animation columns.
+      </p>
+      <RoleList roles={{}} conflicts={[]} />
+      <p className="font-mono text-[9px] leading-relaxed text-muted">
+        Found:{' '}
+        {scan.pngs.toLocaleString('en-US')} PNGs · {scan.frames.toLocaleString('en-US')} frames ·{' '}
+        {scan.icons ? `icon manifest at ${scan.icons}` : 'no icon manifest'} ·{' '}
+        {scan.map ? `spell→animation map at ${scan.map}` : 'no spell→animation map'}
+      </p>
+      {scan.map && (
+        <p className="text-[10px] leading-relaxed text-muted">
+          The map is a Bench file, not a record file: pick the folder that holds the CSVs beside
+          it, or the folder above both.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CandidateRow({
   candidate,
   best,
@@ -184,21 +250,17 @@ function CandidateRow({
   pick: string;
   onUse: () => void;
 }) {
-  const found = 4 - candidate.missing.length;
+  const found = Object.keys(candidate.roles).length;
+  const framesIn = candidate.frameFolders[0]?.path;
   return (
-    <div
-      className={cn(
-        'border p-3',
-        best ? 'border-brass bg-brass/5' : 'border-line',
-      )}
-    >
+    <div className={cn('border p-3', best ? 'border-brass bg-brass/5' : 'border-line')}>
       <div className="flex items-baseline gap-2">
         <span className="min-w-0 truncate font-mono text-[11px] text-bone">
           {candidate.root || pick || 'this folder'}
         </span>
         {best && (
           <span className="shrink-0 rounded-sm bg-brass/15 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-brass">
-            closest
+            {candidate.complete ? 'best match' : 'closest'}
           </span>
         )}
         <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-muted">
@@ -206,31 +268,9 @@ function CandidateRow({
         </span>
       </div>
 
-      <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-        {ROLE_ORDER.map((role) => {
-          const file = candidate.roles[role];
-          const conflict = candidate.conflicts.find((item) => item.role === role);
-          return (
-            <li key={role} className="flex min-w-0 items-baseline gap-1.5 text-[10px]">
-              {file ? (
-                <Check size={10} className="shrink-0 text-brass" aria-hidden />
-              ) : (
-                <Minus
-                  size={10}
-                  className={cn('shrink-0', conflict ? 'text-muted' : 'text-ember')}
-                  aria-hidden
-                />
-              )}
-              <span className={file ? 'text-bone' : 'text-muted'}>
-                {ROLE_LABEL[role]}
-              </span>
-              <span className="min-w-0 truncate font-mono text-[9px] text-muted">
-                {file ? basename(file) : conflict ? 'two files claim it' : 'missing'}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="mt-2">
+        <RoleList roles={candidate.roles} conflicts={candidate.conflicts} />
+      </div>
 
       {candidate.missing.length > 0 && (
         <p className="mt-2 text-[10px] leading-relaxed text-muted">
@@ -244,25 +284,19 @@ function CandidateRow({
 
       <div className="mt-2 flex items-baseline gap-3">
         <p className="min-w-0 flex-1 truncate font-mono text-[9px] text-muted">
-          {candidate.pngs.toLocaleString('en-US')} PNGs ·{' '}
-          {candidate.frames.toLocaleString('en-US')} frames ·{' '}
+          {candidate.frames.toLocaleString('en-US')} frames
+          {framesIn ? ` in ${framesIn}` : ''} ·{' '}
           {candidate.icons ? 'icon manifest' : 'no icon manifest'} ·{' '}
           {candidate.spellMap ? 'spell map' : 'no spell map'}
         </p>
-        {candidate.complete && !best && (
+        {candidate.complete && (
           <button
             type="button"
             onClick={onUse}
-            className="shrink-0 rounded-sm border border-line-strong px-2 py-1 text-[10px] text-bone hover:border-brass"
-          >
-            Use this folder
-          </button>
-        )}
-        {candidate.complete && best && (
-          <button
-            type="button"
-            onClick={onUse}
-            className="shrink-0 rounded-sm border border-brass bg-brass/15 px-2 py-1 text-[10px] text-bone hover:bg-brass/25"
+            className={cn(
+              'shrink-0 rounded-sm border px-2 py-1 text-[10px] text-bone hover:border-brass',
+              best ? 'border-brass bg-brass/15 hover:bg-brass/25' : 'border-line-strong',
+            )}
           >
             Use this folder
           </button>
@@ -272,6 +306,40 @@ function CandidateRow({
   );
 }
 
-function basename(path: string): string {
-  return path.split('/').pop() ?? path;
+function RoleList({
+  roles,
+  conflicts,
+}: {
+  roles: Partial<Record<RoleKey, string>>;
+  conflicts: RoleConflict[];
+}) {
+  return (
+    <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+      {ROLE_ORDER.map((role) => {
+        const file = roles[role];
+        const conflict = conflicts.find((item) => item.role === role);
+        return (
+          <li key={role} className="flex min-w-0 items-baseline gap-1.5 text-[10px]">
+            {file ? (
+              <Check size={10} className="shrink-0 text-brass" aria-hidden />
+            ) : (
+              <Minus
+                size={10}
+                className={cn('shrink-0', conflict ? 'text-muted' : 'text-ember')}
+                aria-hidden
+              />
+            )}
+            <span className={file ? 'text-bone' : 'text-muted'}>{ROLE_LABEL[role]}</span>
+            <span className="min-w-0 truncate font-mono text-[9px] text-muted">
+              {file
+                ? basename(file)
+                : conflict
+                  ? 'two files claim it'
+                  : 'missing'}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }

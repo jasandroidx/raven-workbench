@@ -43,11 +43,25 @@ export type RoleConflict = { role: RoleKey; files: string[] };
 
 export type FrameFolder = { path: string; frames: number };
 
+/** What a pick held when no folder in it is a pack: the evidence the card explains. */
+export type PickScan = {
+  files: number;
+  /** Files whose first line was read; the rest were images or too large. */
+  readable: number;
+  pngs: number;
+  frames: number;
+  /** A CSV whose header links spells to BAMs, if the pick had one. */
+  map: string | null;
+  /** `icons/manifest.csv`, if the pick had one anywhere. */
+  icons: string | null;
+};
+
 /** Everything one pick turned up, for the card that has to explain it. */
 export type PickDiscovery = {
   pick: string;
   candidates: PackCandidate[];
   best: PackCandidate | null;
+  scan: PickScan;
 };
 
 export type PackCandidate = {
@@ -163,6 +177,26 @@ export function discover(files: FileDescriptor[]): PackCandidate[] {
   }
   candidates.sort(compareCandidates);
   return candidates;
+}
+
+/** The pick's own evidence, used when no folder in it is a pack. */
+export function scanPick(files: FileDescriptor[]): PickScan {
+  let readable = 0;
+  let pngs = 0;
+  let frames = 0;
+  let map: string | null = null;
+  let icons: string | null = null;
+  for (const file of files) {
+    if (file.header) {
+      readable += 1;
+      if (!map && isSpellMapHeader(file.header)) map = file.path;
+      if (!icons && roleOfHeader(file.header) === 'icon') icons = file.path;
+    }
+    if (!/\.png$/i.test(file.path)) continue;
+    pngs += 1;
+    if (FRAME_NAME.test(basename(file.path)) && !isPlatePath(file.path, '')) frames += 1;
+  }
+  return { files: files.length, readable, pngs, frames, map, icons };
 }
 
 /** The best candidate: a complete pack first, otherwise the fullest partial one. */
@@ -341,6 +375,10 @@ function isUnder(path: string, root: string): boolean {
 function dirOf(path: string): string {
   const cut = path.lastIndexOf('/');
   return cut < 0 ? '' : path.slice(0, cut);
+}
+
+export function basename(path: string): string {
+  return path.split('/').pop() ?? path;
 }
 
 function pathOf(file: File): string {

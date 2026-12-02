@@ -9,6 +9,7 @@ import {
   readDescriptors,
   roleOfHeader,
   rolePaths,
+  scanPick,
   type FileDescriptor,
 } from '../discover';
 
@@ -174,6 +175,28 @@ describe('pack discovery', () => {
       expect(roleOfHeader('SPELL_RESREF,bam_resref')).toBeNull();
       expect(discover([{ path: 'x/links.txt', header: 'SPELL_RESREF,BAM_RESREF' }])).toEqual([]);
     });
+  });
+
+  it('reports what a pick held when no folder in it is a pack', () => {
+    const scan = scanPick([
+      { path: 'frames/icons/creatures/ANKHEG_f0.png' },
+      { path: 'frames/icons/items/CBOW01.png' },
+      { path: 'frames/parsed/spell_animations.csv', header: HEADER.map },
+      { path: 'frames/notes.txt', header: 'title,body' },
+    ]);
+    expect(scan).toEqual({
+      files: 4,
+      readable: 2,
+      pngs: 2,
+      frames: 1,
+      map: 'frames/parsed/spell_animations.csv',
+      icons: null,
+    });
+  });
+
+  it('finds an icon manifest in the scan even when no role CSV exists', () => {
+    const scan = scanPick([{ path: 'x/icons/manifest.csv', header: HEADER.icon }]);
+    expect(scan.icons).toBe('x/icons/manifest.csv');
   });
 
   describe('reading a pick', () => {
