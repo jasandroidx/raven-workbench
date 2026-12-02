@@ -146,6 +146,7 @@ export function BrowseScreen() {
     hasPack: Boolean(summary),
     loadFiles: catalog.loadFiles,
     loadAssetFiles: catalog.loadAssetFiles,
+    clearImportError: catalog.clearImportError,
   });
   const { discovery, detected } = picker;
 
@@ -163,6 +164,7 @@ export function BrowseScreen() {
       detected={detected}
       hasPack={Boolean(summary)}
       onDismiss={onDismiss}
+      onRetry={picker.canRetry ? () => picker.retry() : null}
     />
   );
 

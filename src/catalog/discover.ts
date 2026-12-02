@@ -80,8 +80,6 @@ export type PackCandidate = {
   /** `<BAM>_f<N>.png` files under the root, excluding the plate folders. */
   frames: number;
   frameFolders: FrameFolder[];
-  /** Every PNG under the root, icons included. */
-  pngs: number;
   missing: RoleKey[];
   /** All four roles, exactly one file each. */
   complete: boolean;
@@ -113,7 +111,7 @@ export async function readDescriptors(files: File[]): Promise<FileDescriptor[]> 
   for (const file of readable) {
     if (reads >= READ_LIMIT) break;
     reads += 1;
-    const path = pathOf(file);
+    const path = pathOfFile(file);
     let header: string | null = null;
     try {
       header = firstLine(await file.slice(0, 1024).text());
@@ -123,7 +121,7 @@ export async function readDescriptors(files: File[]): Promise<FileDescriptor[]> 
     headers.set(path, header);
   }
   return files.map((file) => {
-    const path = pathOf(file);
+    const path = pathOfFile(file);
     return { path, header: headers.get(path) ?? null };
   });
 }
@@ -208,6 +206,20 @@ export function completeCandidates(candidates: PackCandidate[]): PackCandidate[]
   return candidates.filter((candidate) => candidate.complete);
 }
 
+/**
+ * The one case a picker may import without asking: exactly one complete folder in the pick
+ * and no pack already loaded. More than one is the user's choice, and replacing a loaded
+ * pack is always the user's choice.
+ */
+export function autoCandidate(
+  candidates: PackCandidate[],
+  hasPack: boolean,
+): PackCandidate | null {
+  if (hasPack) return null;
+  const complete = completeCandidates(candidates);
+  return complete.length === 1 ? complete[0] : null;
+}
+
 /** The files the worker should import for this candidate: the four roles + icon manifest. */
 export function rolePaths(candidate: PackCandidate): string[] {
   const paths = ROLE_ORDER.map((role) => candidate.roles[role]).filter(
@@ -227,7 +239,7 @@ export function filesUnder<T extends { path: string }>(files: T[], root: string)
 export function filesInRoot(files: File[], root: string): File[] {
   if (!root) return files;
   return files.filter((file) => {
-    const path = pathOf(file);
+    const path = pathOfFile(file);
     return path === root || path.startsWith(`${root}/`);
   });
 }
@@ -298,13 +310,11 @@ function buildCandidate(
 
   const iconManifest = iconRoots.get(root) ?? null;
   const scoped = filesUnder(files, root);
-  let pngs = 0;
   let frames = 0;
   const folders = new Map<string, number>();
   for (const file of scoped) {
     if (!/\.png$/i.test(file.path)) continue;
-    pngs += 1;
-    const name = file.path.split('/').pop() ?? file.path;
+    const name = basename(file.path);
     if (!FRAME_NAME.test(name)) continue;
     if (isPlatePath(file.path, root)) continue;
     frames += 1;
@@ -338,7 +348,6 @@ function buildCandidate(
     frameFolders: [...folders]
       .map(([path, count]) => ({ path, frames: count }))
       .sort((left, right) => right.frames - left.frames || left.path.localeCompare(right.path)),
-    pngs,
     missing,
     complete,
     score,
@@ -381,7 +390,8 @@ export function basename(path: string): string {
   return path.split('/').pop() ?? path;
 }
 
-function pathOf(file: File): string {
+/** A browser `File`'s path inside the pick; the relative path when the pick has a folder. */
+export function pathOfFile(file: File): string {
   const relative = file.webkitRelativePath;
   return (relative && relative.length > 0 ? relative : file.name).replace(/\\/g, '/');
 }

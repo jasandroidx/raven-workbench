@@ -7,8 +7,8 @@
  */
 import { useRef, useState } from 'react';
 import {
+  autoCandidate,
   bestCandidate,
-  completeCandidates,
   discover,
   filesInRoot,
   pickLabel,
@@ -27,8 +27,9 @@ export type DetectedPack = { root: string; label: string; icons: boolean };
 type Options = {
   /** True when a pack is already loaded: a new pick must be confirmed, not applied. */
   hasPack: boolean;
-  loadFiles: (files: File[], importPaths?: string[]) => Promise<void>;
+  loadFiles: (files: File[], importPaths?: string[]) => Promise<boolean>;
   loadAssetFiles: (files: File[]) => Promise<AssetPickCounts | null>;
+  clearImportError: () => void;
 };
 
 export type PackPicker = {
@@ -36,15 +37,23 @@ export type PackPicker = {
   detected: DetectedPack | null;
   showDetected: boolean;
   assetPick: AssetPick | null;
+  /** True when the last import of a found folder failed, so Retry makes sense. */
+  canRetry: boolean;
   readPack: (files: File[]) => Promise<void>;
   readAssets: (files: File[]) => Promise<void>;
   applyCandidate: (candidate: PackCandidate) => Promise<void>;
+  retry: () => void;
   dismissDiscovery: () => void;
   dismissDetected: () => void;
   dismissAssetPick: () => void;
 };
 
-export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): PackPicker {
+export function usePackPicker({
+  hasPack,
+  loadFiles,
+  loadAssetFiles,
+  clearImportError,
+}: Options): PackPicker {
   const pickedFiles = useRef<File[]>([]);
   /** Read-then-apply is async; a newer pick must win over a slow older one. */
   const pickSequence = useRef(0);
@@ -52,6 +61,8 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
   const [detected, setDetected] = useState<DetectedPack | null>(null);
   const [showDetected, setShowDetected] = useState(true);
   const [assetPick, setAssetPick] = useState<AssetPick | null>(null);
+  /** The folder whose import failed, so the card can offer the same one again. */
+  const [failed, setFailed] = useState<PackCandidate | null>(null);
 
   async function readPack(files: File[]) {
     if (files.length === 0) return;
@@ -60,6 +71,8 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
     setDiscovery(null);
     setDetected(null);
     setShowDetected(true);
+    setFailed(null);
+    clearImportError();
 
     let descriptors: FileDescriptor[] = [];
     try {
@@ -71,11 +84,11 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
     if (sequence !== pickSequence.current) return;
 
     const candidates = discover(descriptors);
-    const complete = completeCandidates(candidates);
     // One complete folder and nothing loaded: just use it. With a pack already open,
     // replacing it is the user's decision, so the card offers the folder instead.
-    if (complete.length === 1 && !hasPack) {
-      await applyCandidate(complete[0], files);
+    const automatic = autoCandidate(candidates, hasPack);
+    if (automatic) {
+      await applyCandidate(automatic, files);
       return;
     }
     setDiscovery({
@@ -89,6 +102,8 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
   async function applyCandidate(candidate: PackCandidate, files = pickedFiles.current) {
     if (files.length === 0) return;
     setDiscovery(null);
+    setFailed(null);
+    clearImportError();
     setDetected({
       root: candidate.root,
       label: candidate.label || pickLabelOfFiles(files) || 'the pack',
@@ -96,11 +111,20 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
     });
     // The worker reads only the role files; the library still sees the whole subtree, so
     // the icons and frames beside the CSVs keep working.
-    await loadFiles(filesInRoot(files, candidate.root), rolePaths(candidate));
+    const ok = await loadFiles(filesInRoot(files, candidate.root), rolePaths(candidate));
+    // Keep the folder on screen when the import fails: "we found it, the worker refused it"
+    // is more useful than falling back to "choose a folder" and losing the path.
+    if (!ok) setFailed(candidate);
+  }
+
+  function retry() {
+    if (failed) void applyCandidate(failed, pickedFiles.current);
   }
 
   async function readAssets(files: File[]) {
     if (files.length === 0) return;
+    setFailed(null);
+    clearImportError();
     const counts = await loadAssetFiles(files);
     if (counts) setAssetPick({ ...counts, label: pickLabelOfFiles(files) || 'the picked folder' });
   }
@@ -110,9 +134,11 @@ export function usePackPicker({ hasPack, loadFiles, loadAssetFiles }: Options): 
     detected,
     showDetected,
     assetPick,
+    canRetry: failed !== null,
     readPack,
     readAssets,
     applyCandidate,
+    retry,
     dismissDiscovery: () => setDiscovery(null),
     dismissDetected: () => setShowDetected(false),
     dismissAssetPick: () => setAssetPick(null),

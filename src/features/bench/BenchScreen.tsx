@@ -336,27 +336,27 @@ export function BenchScreen({
           className="flex shrink-0 flex-col gap-0.5 border-b border-line bg-cabinet px-4 py-1.5 text-[10px]"
         >
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="shrink-0 font-mono uppercase tracking-[0.14em] text-brass">
-            Frame pick
-          </span>
-          <span className="min-w-0 truncate font-mono text-bone">{assetPick.label}</span>
-          <span className={cn('shrink-0', assetPick.sets === 0 ? 'text-ember' : 'text-muted')}>
-            {plural(assetPick.sets, 'set')} · {plural(assetPick.frames, 'frame')} ·{' '}
-            {plural(assetPick.images, 'PNG')}
-          </span>
-          <span className={assetPick.map ? 'shrink-0 text-muted' : 'shrink-0 text-ember'}>
-            {assetPick.map
-              ? `map links ${plural(assetPick.map.spells, 'spell')}`
-              : 'no spell→animation map (needs spell_resref + bam_resref)'}
-          </span>
-          <button
-            type="button"
-            onClick={onDismissAssetPick}
-            className="ml-auto shrink-0 text-muted hover:text-bone"
-            aria-label="Dismiss frame folder report"
-          >
-            ×
-          </button>
+            <span className="shrink-0 font-mono uppercase tracking-[0.14em] text-brass">
+              Frame pick
+            </span>
+            <span className="min-w-0 truncate font-mono text-bone">{assetPick.label}</span>
+            <span className={cn('shrink-0', assetPick.sets === 0 ? 'text-ember' : 'text-muted')}>
+              {plural(assetPick.sets, 'set')} · {plural(assetPick.frames, 'frame')} ·{' '}
+              {plural(assetPick.images, 'PNG')}
+            </span>
+            <span className={assetPick.map ? 'shrink-0 text-muted' : 'shrink-0 text-ember'}>
+              {assetPick.map
+                ? `map links ${plural(assetPick.map.spells, 'spell')}`
+                : 'no spell→animation map (needs spell_resref + bam_resref)'}
+            </span>
+            <button
+              type="button"
+              onClick={onDismissAssetPick}
+              className="ml-auto shrink-0 text-muted hover:text-bone"
+              aria-label="Dismiss frame folder report"
+            >
+              ×
+            </button>
           </div>
           {assetPick.sets === 0 && (
             <p className="font-mono text-[9px] text-muted">

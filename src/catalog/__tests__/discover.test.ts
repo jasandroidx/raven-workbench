@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  autoCandidate,
   bestCandidate,
   completeCandidates,
   discover,
@@ -49,7 +50,6 @@ describe('pack discovery', () => {
     expect(candidate.icons).toBe('icons/manifest.csv');
     expect(candidate.spellMap).toBe('parsed/spell_animations.csv');
     expect(candidate.frames).toBe(2);
-    expect(candidate.pngs).toBe(4);
   });
 
   it('finds a pack one folder down, which is the case the picker gets wrong', () => {
@@ -124,6 +124,14 @@ describe('pack discovery', () => {
     const files = [...completePick('a'), ...completePick('b')];
     const complete = completeCandidates(discover(files));
     expect(complete.map((candidate) => candidate.root)).toEqual(['a', 'b']);
+  });
+
+  it('auto-applies one complete folder only when no pack is open', () => {
+    const one = discover(completePick('baldur'));
+    expect(autoCandidate(one, false)?.root).toBe('baldur');
+    expect(autoCandidate(one, true)).toBeNull();
+    expect(autoCandidate(discover([{ path: 'half/creatures.csv', header: HEADER.creature }]), false)).toBeNull();
+    expect(autoCandidate(discover([...completePick('a'), ...completePick('b')]), false)).toBeNull();
   });
 
   it('does not count plate art as animation frames', () => {

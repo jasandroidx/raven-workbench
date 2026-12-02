@@ -9,6 +9,7 @@ import {
   withMap,
   type AssetLibrary,
 } from '@/catalog/assets';
+import { pathOfFile } from '@/catalog/discover';
 import { installPerf } from '@/catalog/perf';
 import type {
   ImportSummary,
@@ -54,12 +55,14 @@ export type CatalogHandle = {
    * role, plus the icon manifest; `files` still feeds the asset library, so icons and
    * frames keep working. Discovery supplies both, and with no paths this behaves as before.
    */
-  loadFiles: (files: File[], importPaths?: string[]) => Promise<void>;
+  loadFiles: (files: File[], importPaths?: string[]) => Promise<boolean>;
   /**
    * Index a second folder for frames and the spell→animation map, without re-importing.
    * The card can be mounted after the CSVs, or hold the frames while the CSVs stay put.
    */
   loadAssetFiles: (files: File[]) => Promise<AssetPickCounts | null>;
+  /** Drop a previous import's error, so a new pick does not inherit it. */
+  clearImportError: () => void;
   query: (request: Omit<QueryRequest, 'queryId'>) => Promise<QueryResponse | null>;
   loadRecord: (kind: Kind, resref: string) => Promise<RecordResponse | null>;
   /**
@@ -99,9 +102,9 @@ export function useCatalog(): CatalogHandle {
     };
   }, []);
 
-  const loadFiles = useCallback(async (files: File[], importPaths?: string[]) => {
+  const loadFiles = useCallback(async (files: File[], importPaths?: string[]): Promise<boolean> => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client) return false;
     // A pack folder holds thousands of PNGs; only text manifests are candidates.
     // If nothing looks like a CSV, keep every file so a renamed extract still imports
     // and the header contract, not the extension, decides the role.
@@ -110,9 +113,9 @@ export function useCatalog(): CatalogHandle {
     // Discovery names the exact files that carry a role. Handing the worker only those
     // keeps a stray export.csv in the same folder from being read as a pack candidate.
     const wanted = importPaths && importPaths.length > 0 ? new Set(importPaths) : null;
-    const matched = wanted ? files.filter((file) => wanted.has(filePathOf(file))) : fallback;
+    const matched = wanted ? files.filter((file) => wanted.has(pathOfFile(file))) : fallback;
     const candidates = matched.length > 0 ? matched : fallback;
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) return false;
     setImportError(null);
     setAssetProgress({ phase: 'scanning', done: 0, total: files.length });
     try {
@@ -133,15 +136,17 @@ export function useCatalog(): CatalogHandle {
       setProgress(null);
       const payload = await Promise.all(
         candidates.map(async (file) => ({
-          name: filePathOf(file),
+          name: pathOfFile(file),
           bytes: await file.arrayBuffer(),
         })),
       );
       const next = await client.import(payload);
       setSummary(next);
+      return true;
     } catch (error) {
       setSummary(null);
       setImportError(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       setAssetProgress(null);
       setImporting(false);
@@ -184,6 +189,8 @@ export function useCatalog(): CatalogHandle {
     }
   }, []);
 
+  const clearImportError = useCallback(() => setImportError(null), []);
+
   const query = useCallback(async (request: Omit<QueryRequest, 'queryId'>) => {
     const client = clientRef.current;
     if (!client) return null;
@@ -219,6 +226,7 @@ export function useCatalog(): CatalogHandle {
     importError,
     loadFiles,
     loadAssetFiles,
+    clearImportError,
     query,
     loadRecord,
     readIcon,
@@ -230,13 +238,7 @@ function iconPathKey(path: string): string {
 }
 
 function assetInputs(files: File[]): { path: string; file: File }[] {
-  return files.map((file) => ({ path: filePathOf(file), file }));
-}
-
-/** The pick-relative path the import summary reports; a bare name for a single-file pick. */
-function filePathOf(file: File): string {
-  const relative = file.webkitRelativePath;
-  return (relative && relative.length > 0 ? relative : file.name).replace(/\\/g, '/');
+  return files.map((file) => ({ path: pathOfFile(file), file }));
 }
 
 /**

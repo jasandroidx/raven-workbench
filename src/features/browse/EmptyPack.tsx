@@ -26,6 +26,8 @@ type Props = {
   hasPack: boolean;
   /** Return to the loaded pack; null when there is nothing to return to. */
   onDismiss: (() => void) | null;
+  /** Re-import the folder whose import failed; null unless that happened. */
+  onRetry: (() => void) | null;
 };
 
 const PHASE_COPY: Record<string, string> = {
@@ -45,6 +47,7 @@ export function EmptyPack({
   detected,
   hasPack,
   onDismiss,
+  onRetry,
 }: Props) {
   const complete = discovery?.candidates.filter((candidate) => candidate.complete) ?? [];
   // Every complete folder is choosable; a couple of partial ones explain the near misses.
@@ -53,17 +56,22 @@ export function EmptyPack({
     : [];
   const hidden = (discovery?.candidates.length ?? 0) - shown.length;
   const foundNothing = Boolean(discovery) && (discovery?.candidates.length ?? 0) === 0;
-  const title = importing
-    ? detected
-      ? `Reading ${detected.label || 'the pack'}`
-      : 'Reading the extraction'
-    : complete.length > 1
-      ? `Found ${complete.length} packs`
-      : discovery
-        ? foundNothing
-          ? 'No record file here'
-          : 'Found part of a pack'
-        : 'Choose your data folder';
+  const failedImport = Boolean(error) && Boolean(detected) && Boolean(onRetry) && !importing;
+  const title = failedImport
+    ? 'The import failed'
+    : importing
+      ? detected
+        ? `Reading ${detected.label || 'the pack'}`
+        : 'Reading the extraction'
+      : complete.length > 1
+        ? `Found ${complete.length} packs`
+        : complete.length === 1
+          ? 'Found your pack'
+          : discovery
+            ? foundNothing
+              ? 'No record file here'
+              : 'Found part of a pack'
+            : 'Choose your data folder';
 
   return (
     <div className="flex h-full items-center justify-center overflow-auto p-8">
@@ -73,7 +81,33 @@ export function EmptyPack({
         </p>
         <h2 className="mt-2 font-display text-[26px] leading-tight text-bone">{title}</h2>
 
-        {importing ? (
+        {failedImport && detected ? (
+          <>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
+              Tried{' '}
+              <span className="font-mono text-[11px] text-bone">{detected.root || detected.label}</span>
+              . The folder was found, but the worker rejected the import; the path is kept here so
+              you can try it again.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onRetry ?? undefined}
+                className="inline-flex items-center gap-2 rounded-sm border border-brass bg-brass/15 px-3 py-2 text-[12px] text-bone hover:bg-brass/25"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={onChooseFolder}
+                className="inline-flex items-center gap-2 rounded-sm border border-line-strong bg-raised px-3 py-2 text-[12px] text-bone hover:border-brass"
+              >
+                <FolderOpen size={14} aria-hidden />
+                Choose another folder
+              </button>
+            </div>
+          </>
+        ) : importing ? (
           <>
             <p className="mt-3 text-[12px] leading-relaxed text-muted">
               {detected ? (
@@ -224,8 +258,7 @@ function ZeroCandidateCopy({ discovery }: { discovery: PickDiscovery }) {
       </p>
       <RoleList roles={{}} conflicts={[]} />
       <p className="font-mono text-[9px] leading-relaxed text-muted">
-        Found:{' '}
-        {scan.pngs.toLocaleString('en-US')} PNGs · {scan.frames.toLocaleString('en-US')} frames ·{' '}
+        Found: {plural(scan.pngs, 'PNG')} · {plural(scan.frames, 'frame')} ·{' '}
         {scan.icons ? `icon manifest at ${scan.icons}` : 'no icon manifest'} ·{' '}
         {scan.map ? `spell→animation map at ${scan.map}` : 'no spell→animation map'}
       </p>
@@ -273,13 +306,14 @@ function CandidateRow({
       </div>
 
       {candidate.missing.length > 0 && (
-        <p className="mt-2 text-[10px] leading-relaxed text-muted">
-          {ROLE_LABEL[candidate.missing[0]]} needs{' '}
-          <span className="font-mono text-[9px]">
-            {REQUIRED_COLUMNS[candidate.missing[0]].join(', ')}
-          </span>
-          .
-        </p>
+        <div className="mt-2 space-y-0.5">
+          {candidate.missing.map((role) => (
+            <p key={role} className="text-[10px] leading-relaxed text-muted">
+              {ROLE_LABEL[role]} needs{' '}
+              <span className="font-mono text-[9px]">{REQUIRED_COLUMNS[role].join(', ')}</span>.
+            </p>
+          ))}
+        </div>
       )}
 
       <div className="mt-2 flex items-baseline gap-3">
@@ -304,6 +338,10 @@ function CandidateRow({
       </div>
     </div>
   );
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }
 
 function RoleList({
