@@ -73,20 +73,24 @@ async function handle(request: WorkerRequest): Promise<void> {
 }
 
 async function handleImport(files: ImportFile[]): Promise<void> {
-  if (db) {
-    db.close();
-    db = null;
-  }
-  imported = false;
-  triReady = false;
+  // Build the new catalog beside the loaded one. Closing the old database first meant a
+  // failed re-pick destroyed a working catalog; the swap is now the last step and needs no
+  // rollback, and queries keep answering from the old catalog while this one imports.
   const database = await openDatabase();
-  const summary = await importPack(database, files, (phase, done, total) => {
-    post({ type: 'progress', phase, done, total });
-  });
-  db = database;
-  imported = true;
-  triReady = true;
-  post({ type: 'imported', summary });
+  try {
+    const summary = await importPack(database, files, (phase, done, total) => {
+      post({ type: 'progress', phase, done, total });
+    });
+    const previous = db;
+    db = database;
+    imported = true;
+    triReady = true;
+    previous?.close();
+    post({ type: 'imported', summary });
+  } catch (error) {
+    database.close();
+    throw error;
+  }
 }
 
 function requireDb(): SqlDb {

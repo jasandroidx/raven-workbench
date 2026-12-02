@@ -1,5 +1,6 @@
 import { Check, FolderOpen, Minus } from 'lucide-react';
 import {
+  READ_LIMIT,
   REQUIRED_COLUMNS,
   ROLE_LABEL,
   ROLE_ORDER,
@@ -161,16 +162,27 @@ export function EmptyPack({
             ) : (
               <p className="mt-3 text-[12px] leading-relaxed text-muted">
                 {discovery ? (
-                  <>
-                    <span className="font-mono text-[11px] text-bone">
-                      {discovery.pick || 'The folder you picked'}
-                    </span>{' '}
-                    holds {discovery.best ? Object.keys(discovery.best.roles).length : 0} of the 4
-                    record files. The workbench reads the CSV headers inside a pick, so the pack
-                    does not have to be the folder you start from — but it does have to be inside
-                    it.
-                    {hasPack && ' The pack you already loaded is still in place.'}
-                  </>
+                  complete.length > 1 ? (
+                    <>
+                      <span className="font-mono text-[11px] text-bone">
+                        {discovery.pick || 'The folder you picked'}
+                      </span>{' '}
+                      holds {complete.length} complete packs. Choose the one to load — each is
+                      imported from its own four record files.
+                      {hasPack && ' The pack you already loaded is still in place.'}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono text-[11px] text-bone">
+                        {discovery.pick || 'The folder you picked'}
+                      </span>{' '}
+                      holds {discovery.best ? Object.keys(discovery.best.roles).length : 0} of the 4
+                      record files. The workbench reads the CSV headers inside a pick, so the pack
+                      does not have to be the folder you start from — but it does have to be inside
+                      it.
+                      {hasPack && ' The pack you already loaded is still in place.'}
+                    </>
+                  )
                 ) : (
                   <>
                     Pick any folder at or above the pack — Downloads, the extraction root, or the
@@ -266,6 +278,12 @@ function ZeroCandidateCopy({ discovery }: { discovery: PickDiscovery }) {
         <p className="text-[10px] leading-relaxed text-muted">
           The map is a Bench file, not a record file: pick the folder that holds the CSVs beside
           it, or the folder above both.
+        </p>
+      )}
+      {scan.readable >= READ_LIMIT && (
+        <p className="text-[10px] leading-relaxed text-muted">
+          Only the first {READ_LIMIT.toLocaleString('en-US')} text files in this pick were read.
+          Pick a narrower folder to have every CSV's header checked.
         </p>
       )}
     </div>

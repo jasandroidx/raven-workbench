@@ -90,7 +90,8 @@ const PLATE_FOLDERS = new Set(['items', 'spells']);
 const FRAME_NAME = /^(.*)_f(\d+)\.png$/i;
 const TEXT_NAME = /\.(csv|tsv|txt)$/i;
 const HAS_EXTENSION = /\.[a-z0-9]{1,8}$/i;
-const READ_LIMIT = 800;
+/** How many files' headers one pick will open; the card says so when it is hit. */
+export const READ_LIMIT = 800;
 const MAX_HEADER_BYTES = 2 * 1024 * 1024;
 
 /**

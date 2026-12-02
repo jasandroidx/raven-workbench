@@ -67,6 +67,30 @@ describe('EmptyPack', () => {
     expect(html).not.toContain('Found part of a pack');
   });
 
+  it('describes a two-pack pick as two packs, not as one candidate', () => {
+    const candidates = [
+      ...completePick('Downloads/alpha').candidates,
+      ...completePick('Downloads/beta').candidates,
+    ];
+    const html = renderToStaticMarkup(
+      <EmptyPack
+        {...base}
+        hasPack
+        discovery={{
+          pick: 'Downloads',
+          candidates,
+          best: bestCandidate(candidates),
+          scan: scanPick([]),
+        }}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(html).toContain('Found 2 packs');
+    expect(html).toContain('holds 2 complete packs');
+    expect(html).toContain('Use this folder');
+    expect(html).not.toContain('2 of the 4');
+  });
+
   it('names what a zero-candidate pick did hold, including the map', () => {
     const scan = scanPick([
       { path: 'frames/icons/creatures/ANKHEG_f0.png' },

@@ -139,7 +139,10 @@ export function usePackPicker({
     readAssets,
     applyCandidate,
     retry,
-    dismissDiscovery: () => setDiscovery(null),
+    dismissDiscovery: () => {
+      setDiscovery(null);
+      setFailed(null);
+    },
     dismissDetected: () => setShowDetected(false),
     dismissAssetPick: () => setAssetPick(null),
   };

@@ -377,7 +377,7 @@ export function BrowseScreen() {
         />
       )}
 
-      {discovery ? (
+      {discovery || picker.canRetry ? (
         emptyCard(summary ? () => picker.dismissDiscovery() : null)
       ) : state.mode === 'Bench' ? (
         <BenchScreen

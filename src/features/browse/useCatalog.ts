@@ -144,7 +144,8 @@ export function useCatalog(): CatalogHandle {
       setSummary(next);
       return true;
     } catch (error) {
-      setSummary(null);
+      // The worker builds the replacement beside the loaded catalog and only swaps on
+      // success, so a failed re-pick leaves the previous summary true and queryable.
       setImportError(error instanceof Error ? error.message : String(error));
       return false;
     } finally {
