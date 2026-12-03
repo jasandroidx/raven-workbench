@@ -314,3 +314,25 @@ The parser is ready for integration with spell viewer and editor components in l
 ---
 
 *Review complete. No issues requiring attention before merge.*
+---
+
+## Continue: the rest of the plan
+
+Task 2 is done and approved. The full plan lives in `docs/superpowers/plans/2026-12-03-comprehensive-tool-upgrade.md` — read that file before continuing. It is 14 tasks:
+
+- Task 1 (Enhanced BAM decoder, RLE + BAMC) — DONE, commit `6324ad1`
+- Task 2 (SPL parser) — DONE, commit `a672fe8`, this review
+- Task 3 (CRE creature file parser) — IN PROGRESS, `src/formats/cre.ts` + `src/formats/__tests__/cre.test.ts` started, uncommitted
+- Task 4 (BIF archive reader) — NOT STARTED
+- Task 5 (Unified Asset Viewer) — NOT STARTED
+- Task 6 (Export Panel, multi-format) — NOT STARTED
+- Task 7 (Animation Assembler, tile to BAM) — NOT STARTED
+- Task 8 (IESDP opcode database + docs) — NOT STARTED
+- Task 9 (CRE Viewer) — NOT STARTED
+- Task 10 (SPL Editor) — NOT STARTED
+- Task 11 (BIF Browser) — NOT STARTED
+- Task 12 (UI/UX polish) — NOT STARTED
+- Task 13 (Code review + error fixing) — NOT STARTED
+- Task 14 (Final verification + docs) — NOT STARTED
+
+The plan also covers SD card auto-load behavior (buttons navigate to the right card paths), spell casting visualization, and walk animation GIF export.
