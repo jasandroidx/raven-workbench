@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FolderOpen, Loader2 } from 'lucide-react';
+import { FolderOpen, Loader2, Volume2 } from 'lucide-react';
 import type { RecordResponse } from '@/catalog/client';
 import { libraryCounts } from '@/catalog/assets';
+import { WEAPON_TYPES } from '@/catalog/worker/labels';
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
@@ -11,8 +12,13 @@ import {
   type QueryResponse,
   type Sort,
 } from '@/catalog/protocol';
-import { MODE_NOTE, type Mode } from '@/modes';
+import type { Mode } from '@/modes';
 import { BenchScreen, type BenchRequest } from '@/features/bench/BenchScreen';
+import { ForgeScreen } from '@/features/forge/ForgeScreen';
+import { VoiceShelf } from '@/features/voices/VoiceShelf';
+import { fetchCardLibrary as fetchVoiceLibrary } from '@/features/forge/card';
+import { fetchCardLibrary, loadPackFromCard } from '@/lib/cardLibrary';
+import { SAMPLE_SOUNDS, SAMPLE_SPRITES } from '@/lib/samples';
 import { cn } from '@/lib/utils';
 import { COLUMNS } from './columns';
 import { DataNotes } from './DataNotes';
@@ -45,6 +51,7 @@ type Action =
   | { type: 'commit'; text: string }
   | { type: 'toggle'; key: keyof Filters; value: string | number }
   | { type: 'named'; value: Filters['named'] }
+  | { type: 'weapons' }
   | { type: 'clearFilters' }
   | { type: 'clearOne'; key: keyof Filters; value?: string | number }
   | { type: 'sort'; key: string }
@@ -55,9 +62,7 @@ function initial(): State {
   const kind = fromUrl.kind ?? 'creature';
   const modeParam = new URLSearchParams(window.location.search).get('mode');
   const mode: Mode =
-    modeParam === 'Bench'
-      ? 'Bench'
-      : 'Browse';
+    modeParam === 'Bench' ? 'Bench' : modeParam === 'Forge' ? 'Forge' : 'Browse';
   return {
     mode,
     kind,
@@ -96,6 +101,14 @@ function reducer(state: State, action: Action): State {
     }
     case 'named':
       return { ...state, filters: { ...state.filters, named: action.value } };
+    case 'weapons':
+      return {
+        ...state,
+        kind: 'item',
+        selected: null,
+        sort: DEFAULT_SORT.item,
+        filters: { ...EMPTY_FILTERS, itemTypes: WEAPON_TYPES },
+      };
     case 'clearFilters':
       return { ...state, filters: { ...EMPTY_FILTERS } };
     case 'clearOne': {
@@ -130,10 +143,24 @@ export function BrowseScreen() {
   const [recordError, setRecordError] = useState<string | null>(null);
   const [recordLoading, setRecordLoading] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [voicesOpen, setVoicesOpen] = useState(false);
   const [benchRequest, setBenchRequest] = useState<BenchRequest>(null);
   const [showLoad, setShowLoad] = useState(false);
+  /** Where the loaded pack came from, when the built server supplied it. */
+  const [cardNote, setCardNote] = useState<string | null>(null);
+  /** Items whose ITEMTYPE.IDS code is a weapon; null until the count query answers. */
+  const [weaponCount, setWeaponCount] = useState<number | null>(null);
+  /** Clips the server can see on a card; the generated samples are counted separately. */
+  const [cardVoiceCount, setCardVoiceCount] = useState(0);
+  /** Increments to ask the Forge to load the sample library. */
+  const [autoSamples, setAutoSamples] = useState(0);
+  /** Increments to ask the Forge to open the card index. */
+  const [cardFramesRequest, setCardFramesRequest] = useState(0);
+  const autoCard = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
+  /** Plain file picker for browsers whose folder dialog will not select a folder. */
+  const filesInput = useRef<HTMLInputElement>(null);
   // `useCatalog` returns a fresh handle object each render, so effects must depend
   // on its stable members rather than the handle itself or they re-run forever.
   const { summary, query, loadRecord } = catalog;
@@ -150,9 +177,36 @@ export function BrowseScreen() {
   });
   const { discovery, detected } = picker;
 
+  // The published build sits beside the extraction, so the server can name the pack and
+  // stream its record files. Read it once, as if the folder had been picked; a manual pick
+  // later replaces it, and on the dev server the request simply has no pack.
+  const setIconRoot = catalog.setIconRoot;
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  const pickerRef = useRef(picker);
+  pickerRef.current = picker;
+  useEffect(() => {
+    if (autoCard.current) return;
+    autoCard.current = true;
+    void (async () => {
+      const card = await fetchCardLibrary();
+      if (!card?.pack || summaryRef.current) return;
+      const pack = await loadPackFromCard(card);
+      if (!pack) {
+        setCardNote(`The card pack (${card.pack.label}) did not answer — choose a folder.`);
+        return;
+      }
+      if (summaryRef.current) return;
+      setIconRoot(pack.iconRoot || null);
+      setCardNote(`${card.pack.label} · ${pack.files.length} record files read from this machine`);
+      await pickerRef.current.readPack(pack.files);
+    })();
+  }, [setIconRoot]);
+
   const emptyCard = (onDismiss: (() => void) | null) => (
     <EmptyPack
       onChooseFolder={() => fileInput.current?.click()}
+      onChooseFiles={() => filesInput.current?.click()}
       onUseCandidate={(root) => {
         const candidate = discovery?.candidates.find((item) => item.root === root);
         if (candidate) void picker.applyCandidate(candidate);
@@ -182,18 +236,48 @@ export function BrowseScreen() {
   const loadState = loadPhase(catalog);
 
   useEffect(() => {
-    for (const input of [fileInput.current, assetInput.current]) {
-      if (!input) continue;
-      input.setAttribute('webkitdirectory', '');
-      input.setAttribute('directory', '');
-    }
-  }, []);
-
-  useEffect(() => {
     if (state.text === state.committed) return;
     const timer = window.setTimeout(() => dispatch({ type: 'commit', text: state.text }), 70);
     return () => window.clearTimeout(timer);
   }, [state.text, state.committed]);
+
+  // The voices lane counts what the server can stream, without loading any of it.
+  useEffect(() => {
+    let cancelled = false;
+    void fetchVoiceLibrary().then((library) => {
+      if (!cancelled && library) setCardVoiceCount(library.wavs.length);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // The weapons lane is a filtered item query, so its count is asked for once per pack and
+  // shown in the rail; without a pack it stays unknown rather than a made-up zero.
+  useEffect(() => {
+    if (!summary) {
+      setWeaponCount(null);
+      return;
+    }
+    let cancelled = false;
+    query({
+      kind: 'item',
+      text: '',
+      filters: { ...EMPTY_FILTERS, itemTypes: WEAPON_TYPES },
+      sort: DEFAULT_SORT.item,
+      offset: 0,
+      limit: 1,
+    })
+      .then((response) => {
+        if (!cancelled && response) setWeaponCount(response.total);
+      })
+      .catch(() => {
+        if (!cancelled) setWeaponCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [summary, query]);
 
   useEffect(() => {
     if (!summary) return;
@@ -320,10 +404,13 @@ export function BrowseScreen() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-ink">
+      {/* Directory mode must be in the markup: a post-mount attribute is ignored by
+          browsers that build the picker from the element as it was created. */}
       <input
         ref={fileInput}
         type="file"
         multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
         className="hidden"
         aria-hidden
         onChange={(event) => {
@@ -336,12 +423,26 @@ export function BrowseScreen() {
         ref={assetInput}
         type="file"
         multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
         className="hidden"
         aria-hidden
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = '';
           void picker.readAssets(files);
+        }}
+      />
+      <input
+        ref={filesInput}
+        type="file"
+        multiple
+        accept=".csv,text/csv"
+        className="hidden"
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          void picker.readPack(files);
         }}
       />
 
@@ -356,6 +457,7 @@ export function BrowseScreen() {
         text={state.text}
         onText={(text) => dispatch({ type: 'text', text })}
         onChooseFolder={() => fileInput.current?.click()}
+        onChooseFiles={() => filesInput.current?.click()}
         onOpenNotes={() => setNotesOpen(true)}
         summary={summary}
         importing={catalog.importing}
@@ -366,6 +468,16 @@ export function BrowseScreen() {
       {/* The empty-pack card carries its own progress bar; do not stack a second one. */}
       {showLoad && loadState && !(!summary && state.mode === 'Browse' && catalog.importing) && (
         <LoadingStrip {...loadState} />
+      )}
+
+      {cardNote && (
+        <div
+          role="status"
+          className="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-cabinet px-4 font-mono text-[9px] text-muted"
+        >
+          <span className="uppercase tracking-[0.14em] text-brass">Card</span>
+          <span className="min-w-0 truncate">{cardNote}</span>
+        </div>
       )}
 
       {detected && summary && picker.showDetected && (
@@ -390,16 +502,13 @@ export function BrowseScreen() {
           assetPick={picker.assetPick}
           onDismissAssetPick={() => picker.dismissAssetPick()}
         />
-      ) : state.mode !== 'Browse' ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-8">
-          <div className="max-w-[420px] border border-line bg-cabinet p-6">
-            <p className="text-[10px] uppercase tracking-[0.16em] text-muted">{state.mode}</p>
-            <h2 className="mt-2 font-display text-[24px] leading-tight text-bone">
-              Not in this build
-            </h2>
-            <p className="mt-3 text-[12px] leading-relaxed text-muted">{MODE_NOTE[state.mode]}</p>
-          </div>
-        </div>
+      ) : state.mode === 'Forge' ? (
+        <ForgeScreen
+          summary={summary}
+          query={catalog.query}
+          autoSamples={autoSamples}
+          autoCard={cardFramesRequest}
+        />
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)_400px]">
           <aside className="hidden min-h-0 overflow-auto border-r border-line bg-cabinet md:block">
@@ -409,6 +518,19 @@ export function BrowseScreen() {
               summary={summary}
               frameCount={catalog.library ? libraryCounts(catalog.library).frames : null}
               onChooseAssets={() => assetInput.current?.click()}
+              weaponCount={weaponCount}
+              onWeapons={() => dispatch({ type: 'weapons' })}
+              voiceCount={cardVoiceCount + SAMPLE_SOUNDS.length}
+              onVoices={() => setVoicesOpen(true)}
+              sampleAnimations={SAMPLE_SPRITES.length}
+              onSamples={() => {
+                setAutoSamples((count) => count + 1);
+                dispatch({ type: 'mode', mode: 'Forge' });
+              }}
+              onCardFrames={() => {
+                setCardFramesRequest((count) => count + 1);
+                dispatch({ type: 'mode', mode: 'Forge' });
+              }}
             />
             <FilterPanel
               kind={state.kind}
@@ -461,14 +583,33 @@ export function BrowseScreen() {
               )}
               <div className="ml-auto flex items-center gap-3 text-[10px] text-muted">
                 {summary && (
-                  <button
-                    type="button"
-                    onClick={() => fileInput.current?.click()}
-                    className="inline-flex items-center gap-1.5 hover:text-bone"
-                  >
-                    <FolderOpen size={12} aria-hidden />
-                    Reload pack
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="open-voices"
+                      onClick={() => setVoicesOpen(true)}
+                      className="inline-flex items-center gap-1.5 hover:text-bone"
+                    >
+                      <Volume2 size={12} aria-hidden />
+                      Card voices
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInput.current?.click()}
+                      className="inline-flex items-center gap-1.5 hover:text-bone"
+                    >
+                      <FolderOpen size={12} aria-hidden />
+                      Reload pack
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => filesInput.current?.click()}
+                      className="hover:text-bone"
+                      title="Select the four CSV files instead of a folder"
+                    >
+                      Select CSVs
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -531,6 +672,8 @@ export function BrowseScreen() {
           onClose={() => setNotesOpen(false)}
         />
       )}
+
+      {voicesOpen && <VoiceShelf onClose={() => setVoicesOpen(false)} />}
     </div>
   );
 }

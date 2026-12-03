@@ -10,6 +10,8 @@ type Props = {
   text: string;
   onText: (text: string) => void;
   onChooseFolder: () => void;
+  /** Plain four-CSV pick for browsers whose folder dialog will not select a folder. */
+  onChooseFiles: () => void;
   onOpenNotes: () => void;
   summary: ImportSummary | null;
   importing: boolean;
@@ -24,6 +26,7 @@ export function TopBar({
   text,
   onText,
   onChooseFolder,
+  onChooseFiles,
   onOpenNotes,
   summary,
   importing,
@@ -72,9 +75,9 @@ export function TopBar({
         ))}
       </nav>
 
-      {mode === 'Bench' ? (
+      {mode !== 'Browse' ? (
         <div className="ml-auto hidden font-mono text-[10px] text-muted md:block">
-          Bench filters its own list
+          {mode === 'Bench' ? 'Bench filters its own list' : 'Forge reads the files you open'}
         </div>
       ) : (
         <div className="relative ml-auto w-[300px] max-w-[42vw] xl:w-[380px]">
@@ -118,17 +121,21 @@ export function TopBar({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onChooseAssets}
-        title="Choose the folder that holds icons/ and the spell→animation map"
-        className="hidden shrink-0 items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass xl:inline-flex"
-      >
-        <Images size={13} aria-hidden />
-        <span className="font-mono tabular-nums">
-          {frameCount === null ? 'Frames' : frameCount.toLocaleString('en-US')}
-        </span>
-      </button>
+      {/* The frame-folder pick feeds the Bench. In the Forge it would look like a second,
+          silent file picker, so it is not offered there. */}
+      {mode !== 'Forge' && (
+        <button
+          type="button"
+          onClick={onChooseAssets}
+          title="Choose the folder that holds icons/ and the spell→animation map"
+          className="hidden shrink-0 items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass xl:inline-flex"
+        >
+          <Images size={13} aria-hidden />
+          <span className="font-mono tabular-nums">
+            {frameCount === null ? 'Frames' : frameCount.toLocaleString('en-US')}
+          </span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -141,6 +148,15 @@ export function TopBar({
           aria-hidden
         />
         <span className="max-w-[150px] truncate">{summary ? summary.pack.label : 'No pack'}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={onChooseFiles}
+        title="Select the four CSV files instead of a folder"
+        className="hidden shrink-0 rounded-sm px-1.5 py-1 text-[10px] text-muted hover:text-bone md:inline"
+      >
+        CSVs
       </button>
 
       <button

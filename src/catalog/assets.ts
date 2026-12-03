@@ -46,10 +46,15 @@ export type AssetLibrary = {
   /** The manifest's `png` paths (and the tail after `icons/`), lowercased. */
   icons: Map<string, File>;
   map: SpellAnimationMap | null;
+  /**
+   * Server path of the icons folder when the pack came from the card rather than a pick.
+   * Manifest icons then resolve to `/api/file` URLs instead of Files.
+   */
+  iconRoot?: string | null;
 };
 
 export function emptyLibrary(): AssetLibrary {
-  return { sets: new Map(), paths: new Set(), icons: new Map(), map: null };
+  return { sets: new Map(), paths: new Set(), icons: new Map(), map: null, iconRoot: null };
 }
 
 /** Frame files under an icon folder are plate art, not an animation. */
@@ -151,6 +156,11 @@ export function withMap(library: AssetLibrary, map: SpellAnimationMap | null): A
   return { ...library, map };
 }
 
+/** Stamp the server icons folder onto a library built from fetched record files. */
+export function withIconRoot(library: AssetLibrary, iconRoot: string | null): AssetLibrary {
+  return { ...library, iconRoot };
+}
+
 /** Pack folder first, then a separately picked frame folder; the later pick wins a key. */
 export function mergeLibraries(base: AssetLibrary, extra: AssetLibrary): AssetLibrary {
   return {
@@ -158,6 +168,7 @@ export function mergeLibraries(base: AssetLibrary, extra: AssetLibrary): AssetLi
     paths: new Set([...base.paths, ...extra.paths]),
     icons: new Map([...base.icons, ...extra.icons]),
     map: extra.map ?? base.map,
+    iconRoot: base.iconRoot ?? extra.iconRoot ?? null,
   };
 }
 

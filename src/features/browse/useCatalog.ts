@@ -6,9 +6,11 @@ import {
   findSpellAnimationMap,
   libraryCounts,
   mergeLibraries,
+  withIconRoot,
   withMap,
   type AssetLibrary,
 } from '@/catalog/assets';
+import { cardIconUrl } from '@/lib/cardLibrary';
 import { pathOfFile } from '@/catalog/discover';
 import { installPerf } from '@/catalog/perf';
 import { cacheCatalog, readPickManifest, restoreDesktopCatalog } from './catalogBoot';
@@ -71,7 +73,12 @@ export type CatalogHandle = {
    * it. These are the browser's File handles: bytes are read only when the plate draws
    * one, and nothing is copied into the database or the repository.
    */
-  readIcon: (pngPath: string) => File | null;
+  readIcon: (pngPath: string) => File | string | null;
+  /**
+   * Point icon lookups at the card's icons folder. After this, an icon the picked files
+   * do not carry resolves to its `/api/file` URL instead of nothing.
+   */
+  setIconRoot: (root: string | null) => void;
   /** Frame sets, icon paths and the spell map found in the folders picked so far. */
   library: AssetLibrary | null;
 };
@@ -95,6 +102,8 @@ export function useCatalog(): CatalogHandle {
     });
   }
   const libraryRef = useRef<AssetLibrary | null>(null);
+  /** Set when the pack came from the built server rather than a folder pick. */
+  const iconRootRef = useRef<string | null>(null);
   const packLibrary = useRef<AssetLibrary | null>(null);
   /** Frames/map picked separately from the CSVs; survives a pack reload. */
   const extraLibrary = useRef<AssetLibrary | null>(null);
@@ -169,7 +178,10 @@ export function useCatalog(): CatalogHandle {
       );
       setAssetProgress({ phase: 'indexing', done: 0, total: files.length });
       await nextPaint();
-      const built = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+      const built = withIconRoot(
+        withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts)),
+        iconRootRef.current,
+      );
       packLibrary.current = built;
       // Re-importing the CSVs must not throw away the card folder picked for its frames.
       const merged = mergeLibraries(built, extraLibrary.current ?? emptyLibrary());
@@ -220,7 +232,10 @@ export function useCatalog(): CatalogHandle {
       );
       setAssetProgress({ phase: 'indexing', done: 0, total: files.length });
       await nextPaint();
-      const extra = withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts));
+      const extra = withIconRoot(
+        withMap(buildLibrary(assetInputs(files)), findSpellAnimationMap(texts)),
+        iconRootRef.current,
+      );
       // A second pick adds to the first: icons/ and parsed/ can be separate folders, in
       // either order, and neither replaces the other.
       const extras = mergeLibraries(extraLibrary.current ?? emptyLibrary(), extra);
@@ -270,8 +285,23 @@ export function useCatalog(): CatalogHandle {
     return record;
   }, []);
 
-  const readIcon = useCallback((pngPath: string) => {
-    return libraryRef.current?.icons.get(iconPathKey(pngPath)) ?? null;
+  const readIcon = useCallback((pngPath: string): File | string | null => {
+    const library = libraryRef.current;
+    const file = library?.icons.get(iconPathKey(pngPath));
+    if (file) return file;
+    if (library?.iconRoot) return cardIconUrl(library.iconRoot, pngPath);
+    return null;
+  }, []);
+
+  const setIconRoot = useCallback((root: string | null) => {
+    iconRootRef.current = root;
+    const stamp = (library: AssetLibrary | null) =>
+      library ? withIconRoot(library, root) : null;
+    packLibrary.current = stamp(packLibrary.current);
+    extraLibrary.current = stamp(extraLibrary.current);
+    const next = stamp(libraryRef.current);
+    libraryRef.current = next;
+    setLibrary(next);
   }, []);
 
   return {
@@ -287,6 +317,7 @@ export function useCatalog(): CatalogHandle {
     query,
     loadRecord,
     readIcon,
+    setIconRoot,
   };
 }
 

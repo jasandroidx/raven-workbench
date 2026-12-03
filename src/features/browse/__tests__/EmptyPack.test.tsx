@@ -5,6 +5,7 @@ import { EmptyPack } from '../EmptyPack';
 
 const base = {
   onChooseFolder: () => {},
+  onChooseFiles: () => {},
   onUseCandidate: () => {},
   importing: false,
   progress: null,
@@ -35,6 +36,12 @@ function completePick(root: string): PickDiscovery {
 }
 
 describe('EmptyPack', () => {
+  it('offers a plain four-CSV pick when the folder picker cannot select a folder', () => {
+    const html = renderToStaticMarkup(<EmptyPack {...base} />);
+    expect(html).toContain('Select the four CSVs');
+    expect(html).toContain('creatures.csv');
+  });
+
   it('keeps the found folder on screen when the import failed, with a retry', () => {
     const html = renderToStaticMarkup(
       <EmptyPack

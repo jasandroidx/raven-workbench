@@ -3,11 +3,14 @@ import type { RecordIcon } from '@/catalog/protocol';
 import { cn } from '@/lib/utils';
 import { toNumber, toText } from './format';
 
+/** A picked icon is a File; a card-backed one is the server URL it lives at. */
+export type IconSource = File | string;
+
 type Props = {
   resource: Record<string, unknown>;
   /** The manifest row the worker resolved for this item, or null. */
   icon: RecordIcon | null;
-  readIcon: (pngPath: string) => File | null;
+  readIcon: (pngPath: string) => IconSource | null;
 };
 
 /**
@@ -98,7 +101,7 @@ function plateContent(resource: Record<string, unknown>): {
 
 function useIconSource(
   pngPath: string | null,
-  readIcon: (path: string) => File | null,
+  readIcon: (path: string) => IconSource | null,
 ): { url: string | null; failed: boolean; onError: () => void } {
   return useFileUrl(pngPath ? readIcon(pngPath) : null);
 }
@@ -108,7 +111,7 @@ function useIconSource(
  * record's URL while its <img> is still mounted makes the browser log a failed load
  * between paints, and a plated record is only a few KB.
  */
-function useFileUrl(file: File | null): { url: string | null; failed: boolean; onError: () => void } {
+function useFileUrl(source: IconSource | null): { url: string | null; failed: boolean; onError: () => void } {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const urls = useRef<Map<File, string>>(new Map());
@@ -122,20 +125,26 @@ function useFileUrl(file: File | null): { url: string | null; failed: boolean; o
   }, []);
 
   useEffect(() => {
-    if (!file) {
+    if (!source) {
       setUrl(null);
       setFailed(false);
       return;
     }
+    // A server URL is already a URL: do not wrap it in a blob that must be revoked.
+    if (typeof source === 'string') {
+      setUrl(source);
+      setFailed(false);
+      return;
+    }
     const cache = urls.current;
-    let next = cache.get(file);
+    let next = cache.get(source);
     if (!next) {
-      next = URL.createObjectURL(file);
-      cache.set(file, next);
+      next = URL.createObjectURL(source);
+      cache.set(source, next);
     }
     setUrl(next);
     setFailed(false);
-  }, [file]);
+  }, [source]);
 
   return { url, failed, onError: () => setFailed(true) };
 }
@@ -152,7 +161,7 @@ export function SpritePlate({
 }: {
   label: string;
   state: string;
-  file: File | null;
+  file: IconSource | null;
 }) {
   const { url, failed, onError } = useFileUrl(file);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);

@@ -15,6 +15,8 @@ import type { ImportProgressState } from './useCatalog';
 
 type Props = {
   onChooseFolder: () => void;
+  /** A plain multi-file pick for browsers whose folder dialog will not select a folder. */
+  onChooseFiles: () => void;
   onUseCandidate: (root: string) => void;
   importing: boolean;
   progress: ImportProgressState | null;
@@ -40,6 +42,7 @@ const PHASE_COPY: Record<string, string> = {
 
 export function EmptyPack({
   onChooseFolder,
+  onChooseFiles,
   onUseCandidate,
   importing,
   progress,
@@ -105,6 +108,13 @@ export function EmptyPack({
               >
                 <FolderOpen size={14} aria-hidden />
                 Choose another folder
+              </button>
+              <button
+                type="button"
+                onClick={onChooseFiles}
+                className="rounded-sm px-2 py-2 text-[11px] text-muted hover:text-bone"
+              >
+                Select the four CSVs
               </button>
             </div>
           </>
@@ -194,6 +204,18 @@ export function EmptyPack({
               </p>
             )}
 
+            {!discovery && (
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                If your browser will not open a folder picker, use{' '}
+                <span className="text-bone">Select the four CSVs</span> and choose{' '}
+                <span className="font-mono text-[10px]">creatures.csv</span>,{' '}
+                <span className="font-mono text-[10px]">items.csv</span>,{' '}
+                <span className="font-mono text-[10px]">spells.csv</span> and{' '}
+                <span className="font-mono text-[10px]">manifest-cd2.csv</span> (or{' '}
+                <span className="font-mono text-[10px]">animations.csv</span>) together.
+              </p>
+            )}
+
             {discovery && shown.length > 0 && (
               <div className="mt-4 space-y-2">
                 {shown.map((candidate) => (
@@ -222,6 +244,13 @@ export function EmptyPack({
               >
                 <FolderOpen size={14} aria-hidden />
                 {discovery ? 'Choose another folder' : 'Choose folder'}
+              </button>
+              <button
+                type="button"
+                onClick={onChooseFiles}
+                className="rounded-sm px-2 py-2 text-[11px] text-muted hover:text-bone"
+              >
+                Select the four CSVs
               </button>
               {onDismiss && (
                 <button

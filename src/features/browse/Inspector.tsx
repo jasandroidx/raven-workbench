@@ -29,7 +29,7 @@ type Props = {
   packLabel: string | null;
   /** The item's inventory icon, resolved by the worker from the manifest. */
   icon: RecordIcon | null;
-  readIcon: (pngPath: string) => File | null;
+  readIcon: (pngPath: string) => File | string | null;
   iconCoverage: { covered: number; total: number } | null;
   spellIconCoverage: { covered: number; total: number } | null;
   /** Frames and the spell map found in the folders the user picked. */
@@ -407,7 +407,7 @@ function ItemBody({
 }: {
   resource: Resource;
   icon: RecordIcon | null;
-  readIcon: (pngPath: string) => File | null;
+  readIcon: (pngPath: string) => File | string | null;
   iconCoverage: { covered: number; total: number } | null;
 }) {
   const dice = toText(resource.damage_dice);
@@ -526,7 +526,7 @@ function SpellBody({
   resource: Resource;
   resref: string;
   icon: RecordIcon | null;
-  readIcon: (pngPath: string) => File | null;
+  readIcon: (pngPath: string) => File | string | null;
   iconCoverage: { covered: number; total: number } | null;
   library: AssetLibrary | null;
   onOpenBench: (tab: 'spell' | 'creature', resref: string) => void;
