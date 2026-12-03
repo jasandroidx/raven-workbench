@@ -50,36 +50,84 @@ export function CreaturesTab({ groups }: Props) {
     setFacings([]);
     setIndex(0);
     void (async () => {
-      const results = await Promise.allSettled(
-        group.facings.map(async (facing): Promise<FacingFrames> => {
-          const refs = await fetchCardSetFrames(facing.stem);
-          const frames = await loadPngFrames(refs);
-          return { direction: facing.direction, frames: await maybeMergeTiles(frames) };
-        }),
-      );
-      if (cancelled) return;
-      const loaded = results
-        .filter((result): result is PromiseFulfilledResult<FacingFrames> => result.status === 'fulfilled')
-        .map((result) => result.value)
-        .filter((entry) => entry.frames.length > 0);
-      const failed = results.find((result) => result.status === 'rejected');
-      if (loaded.length === 0) {
+      // Progressive loading: load first facing immediately, rest in background
+      const facings = group.facings;
+      if (facings.length === 0) {
         setStatus('error');
         setNoFrames(true);
-        setProblem(
-          failed && failed.status === 'rejected'
-            ? failed.reason instanceof Error
-              ? failed.reason.message
-              : String(failed.reason)
-            : 'the card listed no filled frames for this sequence',
-        );
+        setProblem('the card listed no facings for this sequence');
         return;
       }
-      setFacings(loaded);
-      setDirection(loaded[0]?.direction ?? 0);
-      setStatus('ready');
-      setPlaying(!prefersReducedMotion());
-      setNoFrames(false);
+
+      // Load first facing proactively
+      const firstFacing = facings[0];
+      let firstResult: FacingFrames | null = null;
+      try {
+        const refs = await fetchCardSetFrames(firstFacing.stem);
+        const frames = await loadPngFrames(refs);
+        firstResult = { direction: firstFacing.direction, frames: await maybeMergeTiles(frames) };
+      } catch (error) {
+        // First facing failed, try to load others
+        console.error('Failed to load first facing:', error);
+      }
+
+      if (cancelled) return;
+
+      // Show first facing immediately if it loaded
+      if (firstResult && firstResult.frames.length > 0) {
+        setFacings([firstResult]);
+        setDirection(firstResult.direction);
+        setStatus('ready');
+        setPlaying(!prefersReducedMotion());
+        setNoFrames(false);
+      } else {
+        // First facing failed or has no frames, load all facings
+        setStatus('loading');
+      }
+
+      // Load remaining facings in background
+      const remainingPromises = facings.slice(1).map(async (facing): Promise<FacingFrames> => {
+        const refs = await fetchCardSetFrames(facing.stem);
+        const frames = await loadPngFrames(refs);
+        return { direction: facing.direction, frames: await maybeMergeTiles(frames) };
+      });
+
+      try {
+        const remainingResults = await Promise.allSettled(remainingPromises);
+        if (cancelled) return;
+
+        const loaded = remainingResults
+          .filter((result): result is PromiseFulfilledResult<FacingFrames> => result.status === 'fulfilled')
+          .map((result) => result.value)
+          .filter((entry) => entry.frames.length > 0);
+
+        if (firstResult && firstResult.frames.length > 0) {
+          // Add remaining facings to the ones we already have
+          setFacings([firstResult, ...loaded]);
+        } else if (loaded.length > 0) {
+          // First failed, use the ones that loaded
+          setFacings(loaded);
+          setDirection(loaded[0]?.direction ?? 0);
+          setStatus('ready');
+          setPlaying(!prefersReducedMotion());
+          setNoFrames(false);
+        } else {
+          // Nothing loaded
+          setStatus('error');
+          setNoFrames(true);
+          setProblem('the card listed no filled frames for this sequence');
+        }
+      } catch (error) {
+        if (cancelled) return;
+        // If background loading failed but we have firstFacing, keep showing it
+        if (firstResult && firstResult.frames.length > 0) {
+          setFacings([firstResult]);
+        } else {
+          setStatus('error');
+          setNoFrames(true);
+          setProblem(error instanceof Error ? error.message : 'Failed to load frames');
+        }
+      }
     })();
     return () => {
       cancelled = true;

@@ -75,6 +75,24 @@ export async function loadPngFrames(refs: CardFrameRef[]): Promise<PlayFrame[]> 
   }));
 }
 
+/**
+ * Load a single frame for progressive loading. Returns the first frame immediately
+ * so the UI can show something while the rest load in the background.
+ */
+export async function loadFirstPngFrame(refs: CardFrameRef[]): Promise<PlayFrame | null> {
+  if (refs.length === 0) return null;
+  const ordered = [...refs].sort((left, right) => left.index - right.index);
+  const firstRef = ordered[0];
+  if (!firstRef) return null;
+  const image = await loadImage(firstRef.url);
+  return {
+    key: firstRef.name ?? '0',
+    image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  };
+}
+
 const bitmaps = new WeakMap<Bam, Map<number, Promise<ImageBitmap>>>();
 
 async function bamBitmap(bam: Bam, index: number): Promise<ImageBitmap> {
