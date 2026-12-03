@@ -333,3 +333,359 @@ const SECONDARY_LABELS: Record<number, string> = {
 export function splSecondaryLabel(value: number): string {
   return SECONDARY_LABELS[value] ?? `Secondary ${value}`;
 }
+
+// ---------------------------------------------------------------------------------------
+// Extended parse interfaces (Task 2: SPL File Parser with Opcode Extraction)
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Complete SPL file structure with parsed header, feature blocks, and extended headers.
+ * This provides a more complete view than SplSpell for tools that need to inspect
+ * feature blocks and opcodes.
+ */
+export interface SplFile {
+  header: SplHeader;
+  featureBlocks: FeatureBlock[];
+  extendedHeaders: ExtendedHeader[];
+}
+
+/**
+ * Full SPL V1 header with all fields from IESDP specification.
+ * Header size: 114 bytes (0x72).
+ */
+export interface SplHeader {
+  signature: string;            // 'SPL ' (4 bytes)
+  version: string;              // 'V1  ' (4 bytes)
+  spellNameUnid: number;        // offset 0x0008 - strref (4 bytes)
+  completionSound: string;      // offset 0x0010 - resref (8 bytes)
+  flags: number;                // offset 0x0018 (4 bytes)
+  spellType: number;            // offset 0x001c (2 bytes)
+  exclusionFlags: number;       // offset 0x001e (4 bytes)
+  castingGraphics: number;      // offset 0x0022 (2 bytes) - index into casting graphics table
+  primaryType: number;          // offset 0x0025 (1 byte) - School
+  secondaryType: number;        // offset 0x0027 (1 byte)
+  spellLevel: number;           // offset 0x0034 (4 bytes)
+  spellbookIcon: string;        // offset 0x003a - resref (8 bytes)
+  descriptionUnid: number;      // offset 0x0050 - strref (4 bytes)
+  descriptionId: number;        // offset 0x0054 - strref (4 bytes)
+  extendedHeaderOffset: number; // offset 0x0064 (4 bytes)
+  extendedHeaderCount: number;  // offset 0x0068 (2 bytes)
+  featureBlockTableOffset: number; // offset 0x006a (4 bytes)
+  castingFeatureBlockOffset: number; // offset 0x006e (2 bytes)
+  castingFeatureBlockCount: number;  // offset 0x0070 (2 bytes)
+}
+
+/**
+ * A single feature block (48 bytes each).
+ * Feature blocks contain opcodes that define spell effects.
+ */
+export interface FeatureBlock {
+  opcode: number;              // First byte of feature block (opcode number)
+  parameters: number[];        // Remaining bytes as parameters
+  resource?: string;           // If opcode references a resource (best-effort extraction)
+}
+
+/**
+ * Extended header (40 bytes each).
+ * Extended headers describe the spell's scaling bands and other metadata.
+ */
+export interface ExtendedHeader {
+  // Extended header fields (40 bytes each)
+  data: Uint8Array;
+}
+
+/**
+ * Readable spell header information for display purposes.
+ * Resolves strrefs and provides human-readable labels where possible.
+ */
+export interface SpellHeaderInfo {
+  name: string;                // Resolved from strref (or placeholder)
+  level: number;
+  school: string;              // Primary type name (resolved label)
+  castingTime: number;         // From header (if available - placeholder for now)
+  range: number;               // From header (if available - placeholder for now)
+  target: string;              // Target type description (placeholder)
+  castingGraphics: string;     // Label for casting animation
+  spellbookIcon: string;       // BAM resref for spellbook icon
+  description: string;         // Resolved from strref (or placeholder)
+  flags: number;
+  spellType: number;
+  spellTypeLabel: string;      // Human-readable spell type
+  primaryTypeLabel: string;    // Human-readable school name
+  secondaryTypeLabel: string;  // Human-readable secondary type
+}
+
+/**
+ * Parse an SPL file from bytes.
+ * Returns null for invalid files (wrong signature, version, or too small).
+ *
+ * @param bytes - The SPL file bytes
+ * @returns SplFile with parsed header, feature blocks, and extended headers, or null if invalid
+ */
+export function parseSpl(bytes: Uint8Array): SplFile | null {
+  // Validate minimum size for header
+  if (bytes.length < SPL_HEADER_SIZE) {
+    return null;
+  }
+
+  // Validate signature
+  const signature = ascii(bytes, 0, 4);
+  if (signature !== SIGNATURE) {
+    return null;
+  }
+
+  // Validate version
+  const version = ascii(bytes, 4, 4);
+  if (version !== VERSION_1) {
+    return null;
+  }
+
+  // Parse header fields
+  const header: SplHeader = {
+    signature,
+    version,
+    spellNameUnid: readU32(bytes, 0x0008),
+    completionSound: readResref(bytes, 0x0010),
+    flags: readU32(bytes, 0x0018),
+    spellType: readU16(bytes, 0x001c),
+    exclusionFlags: readU32(bytes, 0x001e),
+    castingGraphics: readU16(bytes, 0x0022),
+    primaryType: readU8(bytes, 0x0025),
+    secondaryType: readU8(bytes, 0x0027),
+    spellLevel: readU32(bytes, 0x0034),
+    spellbookIcon: readResref(bytes, 0x003a),
+    descriptionUnid: readU32(bytes, 0x0050),
+    descriptionId: readU32(bytes, 0x0054),
+    extendedHeaderOffset: readU32(bytes, 0x0064),
+    extendedHeaderCount: readU16(bytes, 0x0068),
+    featureBlockTableOffset: readU32(bytes, 0x006a),
+    castingFeatureBlockOffset: readU16(bytes, 0x006e),
+    castingFeatureBlockCount: readU16(bytes, 0x0070),
+  };
+
+  // Parse extended headers
+  const extendedHeaders: ExtendedHeader[] = [];
+  if (header.extendedHeaderCount > 0 && header.extendedHeaderOffset >= SPL_HEADER_SIZE) {
+    const extStart = header.extendedHeaderOffset;
+    const extSize = SPL_EXTENDED_HEADER_SIZE;
+
+    for (let i = 0; i < header.extendedHeaderCount; i++) {
+      const offset = extStart + i * extSize;
+      if (offset + extSize <= bytes.length) {
+        extendedHeaders.push({
+          data: bytes.slice(offset, offset + extSize),
+        });
+      } else {
+        // Partial extended header - include what we can
+        const remaining = bytes.length - offset;
+        if (remaining > 0) {
+          extendedHeaders.push({
+            data: bytes.slice(offset, bytes.length),
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  // Parse feature blocks
+  const featureBlocks: FeatureBlock[] = [];
+
+  // Parse feature block table
+  if (header.featureBlockTableOffset > 0 && header.featureBlockTableOffset < bytes.length) {
+    const fbStart = header.featureBlockTableOffset;
+    const fbSize = SPL_FEATURE_BLOCK_SIZE;
+    const availableBytes = bytes.length - fbStart;
+    const blockCount = Math.min(
+      Math.floor(availableBytes / fbSize),
+      1000 // Reasonable limit to prevent infinite loops on corrupt files
+    );
+
+    for (let i = 0; i < blockCount; i++) {
+      const offset = fbStart + i * fbSize;
+      if (offset + fbSize <= bytes.length) {
+        featureBlocks.push(parseFeatureBlock(bytes, offset));
+      } else {
+        break;
+      }
+    }
+  }
+
+  // Parse casting feature blocks
+  if (header.castingFeatureBlockCount > 0 && header.castingFeatureBlockOffset > 0) {
+    const castingStart = header.castingFeatureBlockOffset;
+    const fbSize = SPL_FEATURE_BLOCK_SIZE;
+
+    // Casting feature blocks can be at a byte offset or an index into the feature table
+    // We'll try both interpretations
+    let castingOffset = castingStart;
+
+    // If castingOffset looks like an index (small number), treat it as index into feature table
+    if (castingOffset < 100 && header.featureBlockTableOffset > 0) {
+      // Treat as index into feature table
+      const tableStart = header.featureBlockTableOffset;
+      castingOffset = tableStart + castingOffset * fbSize;
+    }
+
+    const availableBytes = bytes.length - castingOffset;
+    const blockCount = Math.min(
+      Math.floor(availableBytes / fbSize),
+      header.castingFeatureBlockCount
+    );
+
+    for (let i = 0; i < blockCount; i++) {
+      const offset = castingOffset + i * fbSize;
+      if (offset + fbSize <= bytes.length) {
+        featureBlocks.push(parseFeatureBlock(bytes, offset));
+      } else {
+        break;
+      }
+    }
+  }
+
+  return {
+    header,
+    featureBlocks,
+    extendedHeaders,
+  };
+}
+
+/**
+ * Parse a single feature block at the given offset.
+ *
+ * @param bytes - The SPL file bytes
+ * @param offset - Byte offset to the feature block
+ * @returns FeatureBlock with opcode and parameters
+ */
+function parseFeatureBlock(bytes: Uint8Array, offset: number): FeatureBlock {
+  const opcode = bytes[offset] ?? 0;
+
+  // Extract parameters (remaining bytes after opcode and record type)
+  // Feature block structure:
+  // - Byte 0: Opcode
+  // - Byte 1: Record type
+  // - Bytes 2-3: Parameter 1 (uint16)
+  // - Bytes 4-5: Parameter 2 (uint16)
+  // - Bytes 6-7: Parameter 3 (uint16)
+  // - ... remaining bytes
+
+  const parameters: number[] = [];
+
+  // Add record type
+  const recordType = bytes[offset + 1] ?? 0;
+  parameters.push(recordType);
+
+  // Add uint16 parameters (2 bytes each)
+  const paramCount = (SPL_FEATURE_BLOCK_SIZE - 2) / 2;
+  for (let i = 0; i < paramCount; i++) {
+    const paramOffset = offset + 2 + (i * 2);
+    if (paramOffset + 1 < bytes.length) {
+      const param = readU16(bytes, paramOffset);
+      parameters.push(param);
+    }
+  }
+
+  // Try to extract resource reference if opcode suggests it
+  // Some opcodes reference resources by index; we extract the potential resref
+  // This is best-effort and may not always be accurate
+  let resource: string | undefined;
+
+  // Check if any parameter looks like a resref index
+  // This is heuristic - real resource resolution requires game data
+  if (parameters.length >= 2) {
+    // Some opcodes store resource indices in specific parameter positions
+    // We'll flag parameters that could be resource indices
+    const potentialResrefIndex = parameters[1]; // Often the second parameter
+    if (potentialResrefIndex > 0 && potentialResrefIndex < 10000) {
+      // This is a placeholder - actual resolution needs game data
+      resource = `[resource:${potentialResrefIndex}]`;
+    }
+  }
+
+  return {
+    opcode,
+    parameters,
+    resource,
+  };
+}
+
+/**
+ * Extract all opcode numbers from an SPL file's feature blocks.
+ *
+ * @param spl - The parsed SplFile
+ * @returns Array of opcode numbers from all feature blocks
+ */
+export function getOpcodes(spl: SplFile): number[] {
+  if (!spl) {
+    return [];
+  }
+
+  return spl.featureBlocks.map(fb => fb.opcode);
+}
+
+/**
+ * Extract readable spell header information.
+ * Resolves strrefs to placeholder values (actual string resolution requires game data).
+ *
+ * @param spl - The parsed SplFile
+ * @returns SpellHeaderInfo with readable fields, or null if spl is null
+ */
+export function getSpellHeaderInfo(spl: SplFile): SpellHeaderInfo | null {
+  if (!spl) {
+    return null;
+  }
+
+  const header = spl.header;
+
+  // Resolve spell name (strref - placeholder without game data)
+  const name = resolveStrrefPlaceholder(header.spellNameUnid);
+
+  // Resolve description (strref - placeholder without game data)
+  const description = resolveStrrefPlaceholder(header.descriptionUnid);
+
+  // Get school label
+  const school = splSchoolLabel(header.primaryType);
+
+  // Get spell type label
+  const spellTypeLabel = splTypeLabel(header.spellType);
+
+  // Get secondary type label
+  const secondaryTypeLabel = splSecondaryLabel(header.secondaryType);
+
+  // Get casting graphics label
+  const castingGraphics = splCastingLabel(header.castingGraphics);
+
+  return {
+    name,
+    level: header.spellLevel,
+    school,
+    castingTime: 0, // Placeholder - not in SPL header
+    range: 0,       // Placeholder - not in SPL header
+    target: 'Unknown', // Placeholder - target type not directly in header
+    castingGraphics,
+    spellbookIcon: header.spellbookIcon || 'NONE',
+    description,
+    flags: header.flags,
+    spellType: header.spellType,
+    spellTypeLabel,
+    primaryTypeLabel: school,
+    secondaryTypeLabel,
+  };
+}
+
+/**
+ * Create a placeholder string for an unresolved strref.
+ * Without access to the game's string tables, we cannot resolve strrefs to actual text.
+ *
+ * @param strref - The strref value
+ * @returns A placeholder string indicating the strref value
+ */
+function resolveStrrefPlaceholder(strref: number): string {
+  // strref of -1 (0xFFFFFFFF) or 0 typically means "no string"
+  if (strref === 0xFFFFFFFF || strref === 0) {
+    return '[unnamed]';
+  }
+
+  // Return a placeholder with the strref value
+  return `[strref:${strref}]`;
+}

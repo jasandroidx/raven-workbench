@@ -256,3 +256,399 @@ describe('labels', () => {
     expect(splSecondaryLabel(4)).toBe('Secondary 4');
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// Task 2: SPL File Parser with Opcode Extraction tests
+// ---------------------------------------------------------------------------------------
+
+import {
+  parseSpl,
+  getOpcodes,
+  getSpellHeaderInfo,
+} from '@/formats/spl';
+
+describe('parseSpl - Task 2 interfaces', () => {
+  it('returns null for invalid signature', () => {
+    const invalidBytes = Uint8Array.from([0x00, 0x00, 0x00, 0x00]); // Wrong signature
+    expect(parseSpl(invalidBytes)).toBeNull();
+  });
+
+  it('returns null for invalid version', () => {
+    const bytes = new Uint8Array(114);
+    bytes.set(new TextEncoder().encode('SPL '), 0);
+    bytes.set(new TextEncoder().encode('V2.0'), 4);
+    expect(parseSpl(bytes)).toBeNull();
+  });
+
+  it('returns null for file too small', () => {
+    const smallBytes = Uint8Array.from([0x53, 0x50, 0x4c, 0x20]); // 'SPL ' but only 4 bytes
+    expect(parseSpl(smallBytes)).toBeNull();
+  });
+
+  it('parses a minimal SPL header correctly', () => {
+    // Create a minimal SPL with just the 114-byte header
+    const bytes = createMinimalSplFile();
+    const spl = parseSpl(bytes);
+
+    expect(spl).not.toBeNull();
+    expect(spl!.header.signature).toBe('SPL ');
+    expect(spl!.header.version).toBe('V1  ');
+    expect(spl!.header.spellLevel).toBe(1);
+    expect(spl!.header.primaryType).toBe(1); // Evocation
+    expect(spl!.header.completionSound).toBe('SNDCHM01');
+    expect(spl!.header.spellbookIcon).toBe('SPRICON');
+    expect(spl!.featureBlocks).toHaveLength(0);
+    expect(spl!.extendedHeaders).toHaveLength(0);
+  });
+
+  it('parses feature blocks from a complete SPL file', () => {
+    const spl = createSplWithFeatureBlocks();
+    const parsed = parseSpl(spl.bytes);
+
+    expect(parsed).not.toBeNull();
+    expect(parsed!.featureBlocks).toHaveLength(2);
+
+    // Check first feature block
+    const fb1 = parsed!.featureBlocks[0];
+    expect(fb1.opcode).toBe(67); // Summon creature
+    expect(fb1.parameters.length).toBeGreaterThan(0);
+
+    // Check second feature block
+    const fb2 = parsed!.featureBlocks[1];
+    expect(fb2.opcode).toBe(127); // Summon from 2DA
+  });
+
+  it('parses extended headers', () => {
+    const spl = createSplWithExtendedHeaders();
+    const parsed = parseSpl(spl.bytes);
+
+    expect(parsed).not.toBeNull();
+    expect(parsed!.extendedHeaders).toHaveLength(1);
+    expect(parsed!.extendedHeaders[0].data.length).toBe(40); // SPL_EXTENDED_HEADER_SIZE
+  });
+
+  it('extracts opcodes correctly', () => {
+    const spl = createSplWithFeatureBlocks();
+    const parsed = parseSpl(spl.bytes);
+    const opcodes = getOpcodes(parsed!);
+
+    expect(opcodes).toEqual([67, 127]);
+  });
+
+  it('extracts opcodes from both regular and casting feature blocks', () => {
+    const spl = createSplWithCastingFeatureBlocks();
+    const parsed = parseSpl(spl.bytes);
+    const opcodes = getOpcodes(parsed!);
+
+    // Should include opcodes from both feature block table and casting feature blocks
+    expect(opcodes.length).toBeGreaterThanOrEqual(2);
+    expect(opcodes).toContain(67); // From feature block table
+    expect(opcodes).toContain(218); // From casting feature blocks (stoneskin)
+  });
+
+  it('returns empty array for opcodes when no feature blocks', () => {
+    const spl = createMinimalSplFile();
+    const parsed = parseSpl(spl);
+    const opcodes = getOpcodes(parsed!);
+
+    expect(opcodes).toEqual([]);
+  });
+
+  it('spell header info extracts readable fields', () => {
+    const spl = createSplWithFeatureBlocks();
+    const parsed = parseSpl(spl.bytes);
+    const info = getSpellHeaderInfo(parsed!);
+
+    expect(info).not.toBeNull();
+    expect(info!.level).toBe(1);
+    expect(info!.school).toBe('Abjuration'); // Primary type 1
+    expect(info!.spellTypeLabel).toBe('Wizard'); // Type 1
+    expect(info!.castingGraphics).toBe('No animation'); // Casting graphics 0
+    expect(info!.spellbookIcon).toBe('SPRICON');
+    expect(info!.name).toMatch(/\[strref:\d+\]/); // Placeholder for unresolved strref
+    expect(info!.description).toMatch(/\[strref:\d+\]/); // Placeholder for unresolved strref
+  });
+
+  it('spell header info handles unresolved strrefs gracefully', () => {
+    const spl = createSplWithFeatureBlocks();
+    const parsed = parseSpl(spl.bytes);
+    const info = getSpellHeaderInfo(parsed!);
+
+    expect(info).not.toBeNull();
+    // Strrefs that can't be resolved should use placeholder values
+    expect(info!.name).not.toBe('');
+    expect(info!.description).not.toBe('');
+  });
+
+  it('spell header info returns null for null input', () => {
+    // @ts-expect-error - Testing null input behavior
+    const info = getSpellHeaderInfo(null);
+    expect(info).toBeNull();
+  });
+
+  it('getOpcodes returns empty array for null input', () => {
+    // @ts-expect-error - Testing null input behavior
+    const opcodes = getOpcodes(null);
+    expect(opcodes).toEqual([]);
+  });
+
+  it('handles SPL with many feature blocks', () => {
+    const spl = createSplWithManyFeatureBlocks(10);
+    const parsed = parseSpl(spl.bytes);
+
+    expect(parsed).not.toBeNull();
+    expect(parsed!.featureBlocks.length).toBe(10);
+
+    const opcodes = getOpcodes(parsed!);
+    expect(opcodes.length).toBe(10);
+  });
+
+  it('validates SPL structure via inspectSpl', () => {
+    const spl = createMinimalSplFile();
+    const inspected = inspectSpl(spl);
+
+    expect(inspected.kind).toBe('spl');
+    expect(inspected.signature).toBe('SPL ');
+    expect(inspected.version).toBe('V1  ');
+
+    // Non-SPL file
+    const notSpl = new Uint8Array([0x00, 0x00, 0x00, 0x00]);
+    const inspectedNotSpl = inspectSpl(notSpl);
+    expect(inspectedNotSpl.kind).toBe('not-spl');
+  });
+});
+
+// Helper functions to create test SPL files
+
+function createMinimalSplFile(): Uint8Array {
+  const bytes = new Uint8Array(SPL_HEADER_SIZE);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = i & 0xff;
+  }
+
+  // Set signature and version
+  bytes.set(new TextEncoder().encode('SPL '), 0);
+  bytes.set(new TextEncoder().encode('V1  '), 4);
+
+  // Set some known values
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0x64, 0, true); // extended header offset = 0 (none)
+  view.setUint16(0x68, 0, true); // extended header count = 0
+  view.setUint32(0x6a, 0, true); // feature block table offset = 0 (none)
+  view.setUint16(0x6e, 0, true); // casting feature block offset = 0
+  view.setUint16(0x70, 0, true); // casting feature block count = 0
+
+  // Set spell level to 1
+  view.setUint32(0x34, 1, true);
+
+  // Set primary type to 1 (Evocation)
+  bytes[0x25] = 1;
+
+  // Set spell type to 1 (Wizard)
+  view.setUint16(0x1c, 1, true);
+
+  // Set casting graphics to 0 (No animation)
+  view.setUint16(0x22, 0, true);
+
+  // Set resrefs
+  writeResref(bytes, 0x10, 'SNDCHM01');
+  writeResref(bytes, 0x3a, 'SPRICON');
+
+  // Set strrefs (will be placeholders since we can't resolve them)
+  view.setUint32(0x0008, 100, true); // spell name strref
+  view.setUint32(0x0050, 200, true); // description strref
+  view.setUint32(0x0054, 0xFFFFFFFF, true); // identified description (none)
+
+  // Set flags
+  view.setUint32(0x18, 0, true);
+
+  // Set exclusion flags
+  view.setUint32(0x1e, 0, true);
+
+  return bytes;
+}
+
+function createSplWithFeatureBlocks(): { bytes: Uint8Array; featureBlockOffsets: number[] } {
+  const headerSize = SPL_HEADER_SIZE;
+  const fbSize = SPL_FEATURE_BLOCK_SIZE;
+  const numFBs = 2;
+
+  const bytes = new Uint8Array(headerSize + numFBs * fbSize);
+  // Initialize with zeros instead of pattern to avoid interference
+  bytes.fill(0);
+
+  // Set signature and version
+  bytes.set(new TextEncoder().encode('SPL '), 0);
+  bytes.set(new TextEncoder().encode('V1  '), 4);
+
+  const view = new DataView(bytes.buffer);
+
+  // Set extended headers to none
+  view.setUint32(0x64, 0, true);
+  view.setUint16(0x68, 0, true);
+
+  // Set feature block table offset (right after header)
+  const fbTableOffset = headerSize;
+  view.setUint32(0x6a, fbTableOffset, true);
+
+  // Set casting feature blocks to none
+  view.setUint16(0x6e, 0, true);
+  view.setUint16(0x70, 0, true);
+
+  // Set basic header fields
+  view.setUint32(0x34, 1, true); // level 1
+  bytes[0x25] = 1; // primary type (Abjuration)
+  view.setUint16(0x1c, 1, true); // spell type (Wizard)
+  view.setUint16(0x22, 0, true); // casting graphics
+
+  // Write resrefs
+  writeResref(bytes, 0x10, 'SNDCHM01');
+  writeResref(bytes, 0x3a, 'SPRICON');
+
+  // Set strrefs (will be placeholders since we can't resolve them)
+  view.setUint32(0x0008, 100, true); // spell name strref
+  view.setUint32(0x0050, 200, true); // description strref
+  view.setUint32(0x0054, 0xFFFFFFFF, true); // identified description (none)
+
+  // Write feature blocks
+  // Feature block 1: opcode 67 (Summon creature)
+  const fb1Offset = fbTableOffset;
+  bytes[fb1Offset] = 67; // opcode
+  bytes[fb1Offset + 1] = 0; // record type
+  view.setUint16(fb1Offset + 2, 100, true); // parameter 1
+  view.setUint16(fb1Offset + 4, 200, true); // parameter 2
+  view.setUint16(fb1Offset + 6, 0, true); // parameter 3
+
+  // Feature block 2: opcode 127 (Summon from 2DA)
+  const fb2Offset = fbTableOffset + fbSize;
+  bytes[fb2Offset] = 127; // opcode
+  bytes[fb2Offset + 1] = 0; // record type
+  view.setUint16(fb2Offset + 2, 50, true); // parameter 1
+  view.setUint16(fb2Offset + 4, 150, true); // parameter 2
+  view.setUint16(fb2Offset + 6, 0, true); // parameter 3
+
+  return { bytes, featureBlockOffsets: [fb1Offset, fb2Offset] };
+}
+
+function createSplWithExtendedHeaders(): { bytes: Uint8Array } {
+  const headerSize = SPL_HEADER_SIZE;
+  const extHeaderSize = SPL_EXTENDED_HEADER_SIZE;
+  const numExtHeaders = 1;
+
+  const bytes = new Uint8Array(headerSize + numExtHeaders * extHeaderSize);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = i & 0xff;
+  }
+
+  // Set signature and version
+  bytes.set(new TextEncoder().encode('SPL '), 0);
+  bytes.set(new TextEncoder().encode('V1  '), 4);
+
+  const view = new DataView(bytes.buffer);
+
+  // Set extended header offset and count
+  const extOffset = headerSize;
+  view.setUint32(0x64, extOffset, true);
+  view.setUint16(0x68, numExtHeaders, true);
+
+  // Set feature blocks to none
+  view.setUint32(0x6a, 0, true);
+  view.setUint16(0x6e, 0, true);
+  view.setUint16(0x70, 0, true);
+
+  // Set basic header fields
+  view.setUint32(0x34, 1, true);
+  bytes[0x25] = 1;
+
+  // Extended header will be filled with pattern bytes from the loop above
+
+  return { bytes };
+}
+
+function createSplWithCastingFeatureBlocks(): { bytes: Uint8Array } {
+  const headerSize = SPL_HEADER_SIZE;
+  const fbSize = SPL_FEATURE_BLOCK_SIZE;
+  const numRegularFBs = 1;
+  const numCastingFBs = 1;
+
+  const bytes = new Uint8Array(headerSize + numRegularFBs * fbSize + numCastingFBs * fbSize);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = i & 0xff;
+  }
+
+  // Set signature and version
+  bytes.set(new TextEncoder().encode('SPL '), 0);
+  bytes.set(new TextEncoder().encode('V1  '), 4);
+
+  const view = new DataView(bytes.buffer);
+
+  // Set extended headers to none
+  view.setUint32(0x64, 0, true);
+  view.setUint16(0x68, 0, true);
+
+  // Set feature block table offset
+  const fbTableOffset = headerSize;
+  view.setUint32(0x6a, fbTableOffset, true);
+
+  // Set casting feature block offset (as index into feature table = 1)
+  // Note: 0x6e stores an index, not a byte offset
+  view.setUint16(0x6e, 1, true); // index 1 into feature table
+  view.setUint16(0x70, numCastingFBs, true); // 1 casting feature block
+
+  // Set basic header fields
+  view.setUint32(0x34, 1, true);
+  bytes[0x25] = 1;
+
+  // Regular feature block: opcode 67 (Summon creature)
+  bytes[fbTableOffset] = 67; // opcode
+  bytes[fbTableOffset + 1] = 0; // record type
+
+  // Casting feature block: opcode 218 (Stoneskin)
+  const castingFBOffset = fbTableOffset + fbSize;
+  bytes[castingFBOffset] = 218; // opcode
+  bytes[castingFBOffset + 1] = 0; // record type
+
+  return { bytes };
+}
+
+function createSplWithManyFeatureBlocks(count: number): { bytes: Uint8Array } {
+  const headerSize = SPL_HEADER_SIZE;
+  const fbSize = SPL_FEATURE_BLOCK_SIZE;
+
+  const bytes = new Uint8Array(headerSize + count * fbSize);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = i & 0xff;
+  }
+
+  // Set signature and version
+  bytes.set(new TextEncoder().encode('SPL '), 0);
+  bytes.set(new TextEncoder().encode('V1  '), 4);
+
+  const view = new DataView(bytes.buffer);
+
+  // Set extended headers to none
+  view.setUint32(0x64, 0, true);
+  view.setUint16(0x68, 0, true);
+
+  // Set feature block table offset
+  const fbTableOffset = headerSize;
+  view.setUint32(0x6a, fbTableOffset, true);
+
+  // Set casting feature blocks to none
+  view.setUint16(0x6e, 0, true);
+  view.setUint16(0x70, 0, true);
+
+  // Set basic header fields
+  view.setUint32(0x34, 1, true);
+  bytes[0x25] = 1;
+
+  // Create feature blocks with sequential opcodes
+  for (let i = 0; i < count; i++) {
+    const fbOffset = fbTableOffset + i * fbSize;
+    bytes[fbOffset] = 100 + i; // opcode (starting from 100)
+    bytes[fbOffset + 1] = 0; // record type
+  }
+
+  return { bytes };
+}
+
