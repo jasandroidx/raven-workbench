@@ -1,14 +1,15 @@
 /**
- * The screens this build actually has. Modes that were once placeholders — Connect,
- * Compare, Author, Play, Collaborate — are gone rather than shown as dead ends; the Forge
- * covers the authoring and playback the mission needed.
+ * The screens this build actually has. Placeholder modes that never got a real screen
+ * (Connect, Compare, Author, Collaborate) are gone rather than shown as dead ends. Play is
+ * the card's animation bench and sound viewer; Bench remains the folder player.
  */
-export const MODES = ['Browse', 'Bench', 'Forge'] as const;
+export const MODES = ['Browse', 'Play', 'Bench', 'Forge'] as const;
 
 export type Mode = (typeof MODES)[number];
 
 export const MODE_NOTE: Record<Mode, string> = {
   Browse: '',
+  Play: 'Play reads the card',
   Bench: '',
   Forge: '',
 };

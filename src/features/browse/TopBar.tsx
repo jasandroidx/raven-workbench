@@ -77,7 +77,11 @@ export function TopBar({
 
       {mode !== 'Browse' ? (
         <div className="ml-auto hidden font-mono text-[10px] text-muted md:block">
-          {mode === 'Bench' ? 'Bench filters its own list' : 'Forge reads the files you open'}
+          {mode === 'Play'
+            ? 'Play reads the card'
+            : mode === 'Bench'
+              ? 'Bench filters its own list'
+              : 'Forge reads the files you open'}
         </div>
       ) : (
         <div className="relative ml-auto w-[300px] max-w-[42vw] xl:w-[380px]">

@@ -3,10 +3,14 @@
 A local-first workbench for Infinity Engine art, sound and spell data — and for making
 something of your own out of it.
 
-Three screens, one shared data model:
+Four screens, one shared data model:
 
 - **Browse** — search every creature, item, weapon and spell in an extracted data pack.
   Inspect a record, see its icon, and follow it to the visual archive.
+- **Play** — the animation bench. Pick a creature sequence and play it at a real zoom, turn
+  it through the card's own facing frames, and pick one of the card's BAM strips; pick a
+  spell to see its `.spl` facts beside a cast stage; open any card WAV/WAVC clip with a
+  waveform.
 - **Bench** — the folder player. Point it at a folder of pre-rendered `<BAM>_fN.png` frames
   (and an optional spell→animation map) and step through them.
 - **Forge** — open the game's files themselves: decode a `.bam`, play it, paint on its
@@ -15,6 +19,12 @@ Three screens, one shared data model:
 
 Nothing is uploaded. Files are decoded in the tab, edits live in this browser, and every
 export is a normal download.
+
+Play reads the served card directly. Its creature reel rotates through the card's nine
+facing stems — real frames, not a transformed image — and its BAM tab decodes all 84 card
+strips in the page. The pack names no actions and maps no creature or spell to a BAM, so
+those lists stay numbered and the spell stage labels its cast strip and clip as preview
+attachments rather than the spell's own game data.
 
 ## What the Forge handles
 
@@ -131,7 +141,9 @@ The published build reads the real games from the card, not just a folder you pi
 - `GET /api/library` lists the `baldur-pack` record files, real BAMs only (magic-checked,
   V1/V2, frame and cycle counts read from their headers), WAVs tagged `riff` or `acm`, and
   the frame and icon counts. `frames` means the frames of the indexed animation sets — the
-  same number `/api/frames` reports — not every PNG under `icons/`.
+  same number `/api/frames` reports — not every PNG under `icons/`. Play’s creature reel
+  reads those sets through `/api/frames?set=…&filled=1`, so the 1×1 placeholder slots the
+  card allocates are never drawn.
 - `GET /api/file?path=…` streams one file, gzip where it helps, and refuses anything whose
   real path is outside the configured roots.
 - Browse imports the card pack automatically on first load and serves item/spell icons

@@ -14,6 +14,7 @@ import {
 } from '@/catalog/protocol';
 import type { Mode } from '@/modes';
 import { BenchScreen, type BenchRequest } from '@/features/bench/BenchScreen';
+import { PlayScreen } from '@/features/play/PlayScreen';
 import { ForgeScreen } from '@/features/forge/ForgeScreen';
 import { VoiceShelf } from '@/features/voices/VoiceShelf';
 import { fetchCardLibrary as fetchVoiceLibrary } from '@/features/forge/card';
@@ -62,7 +63,13 @@ function initial(): State {
   const kind = fromUrl.kind ?? 'creature';
   const modeParam = new URLSearchParams(window.location.search).get('mode');
   const mode: Mode =
-    modeParam === 'Bench' ? 'Bench' : modeParam === 'Forge' ? 'Forge' : 'Browse';
+    modeParam === 'Play'
+      ? 'Play'
+      : modeParam === 'Bench'
+        ? 'Bench'
+        : modeParam === 'Forge'
+          ? 'Forge'
+          : 'Browse';
   return {
     mode,
     kind,
@@ -491,6 +498,8 @@ export function BrowseScreen() {
 
       {discovery || picker.canRetry ? (
         emptyCard(summary ? () => picker.dismissDiscovery() : null)
+      ) : state.mode === 'Play' ? (
+        <PlayScreen summary={summary} query={catalog.query} />
       ) : state.mode === 'Bench' ? (
         <BenchScreen
           library={catalog.library}
