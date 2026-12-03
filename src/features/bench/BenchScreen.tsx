@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderOpen, Images, Search } from 'lucide-react';
+import { FolderOpen, HardDrive, Images, Search } from 'lucide-react';
 import {
+  buildLibrary,
   creatureSet,
   libraryCounts,
   spellLinks,
@@ -18,6 +19,11 @@ import {
 } from '@/catalog/protocol';
 import type { AssetPick, CatalogHandle } from '@/features/browse/useCatalog';
 import { displayName } from '@/features/browse/format';
+import {
+  fetchCardFrameFiles,
+  fetchCardFrameSets,
+  type CardFrameSet,
+} from '@/features/forge/card';
 import { cn } from '@/lib/utils';
 import {
   FramePlayer,
@@ -67,7 +73,7 @@ function plural(count: number, one: string, many = `${one}s`): string {
 }
 
 export function BenchScreen({
-  library,
+  library: pickedLibrary,
   summary,
   query,
   request,
@@ -76,7 +82,70 @@ export function BenchScreen({
   assetPick,
   onDismissAssetPick,
 }: Props) {
+  const [cardLibrary, setCardLibrary] = useState<AssetLibrary | null>(null);
+  const [cardSets, setCardSets] = useState<CardFrameSet[]>([]);
+  const [cardStem, setCardStem] = useState<string | null>(null);
+  const [cardStatus, setCardStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
+  >('idle');
+  const [cardError, setCardError] = useState<string | null>(null);
+  const pickedSets = pickedLibrary?.sets.size ?? 0;
+  const library = cardLibrary ?? pickedLibrary;
   const counts = libraryCounts(library);
+
+  // The server already knows where the card is, so the Bench does not need a folder picker
+  // for the common case. It loads one playable set at a time; the select switches sets.
+  const loadCardSet = useCallback(
+    async (stem?: string) => {
+      setCardStatus('loading');
+      setCardError(null);
+      try {
+        let sets = cardSets;
+        if (sets.length === 0) {
+          const listed = await fetchCardFrameSets();
+          if (listed === null) {
+            setCardStatus('unavailable');
+            return;
+          }
+          sets = listed.filter((entry) => entry.frames > 0);
+          setCardSets(sets);
+        }
+        const chosen =
+          (stem ? sets.find((entry) => entry.stem === stem) : null) ??
+          sets.find((entry) => entry.stem === 'MDR21500') ??
+          sets[0];
+        if (!chosen) throw new Error('the card has no frame sets');
+        const files = await fetchCardFrameFiles(chosen);
+        const next = buildLibrary(
+          files.map((file) => ({ path: `icons/creatures/${file.name}`, file })),
+        );
+        if (next.sets.size === 0) throw new Error(`no PNG frames were read for ${chosen.stem}`);
+        setCardLibrary(next);
+        setCardStem(chosen.stem);
+        setSelection({ tab: 'set', resref: chosen.stem, name: chosen.stem });
+        setTab('set');
+        setOption(0);
+        setIndex(0);
+        setPlaying(!prefersReducedMotion());
+        setCardStatus('ready');
+      } catch (error) {
+        setCardStatus('error');
+        setCardError(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [cardSets],
+  );
+
+  useEffect(() => {
+    // The parent passes an empty library before anything is picked; that is not a reason to
+    // discard the card set that just loaded. Only a real picked frame set wins over it.
+    if (pickedSets > 0) setCardLibrary(null);
+  }, [pickedSets]);
+
+  useEffect(() => {
+    if (pickedSets > 0 || cardLibrary || cardStatus !== 'idle') return;
+    void loadCardSet();
+  }, [pickedSets, cardLibrary, cardStatus, loadCardSet]);
   // A request arrives with the mode switch: start on its tab and specimen so the automatic
   // first-row pick cannot replace the row the inspector asked for.
   const [tab, setTab] = useState<BenchTab>(() => request?.tab ?? (library?.map ? 'spell' : 'set'));
@@ -315,19 +384,63 @@ export function BenchScreen({
         </div>
         <span className="hidden font-mono text-[10px] text-muted md:inline">
           {counts.sets.toLocaleString('en-US')} {counts.sets === 1 ? 'set' : 'sets'} ·{' '}
-          {counts.frames.toLocaleString('en-US')} {counts.frames === 1 ? 'frame' : 'frames'} in this
-          folder
+          {counts.frames.toLocaleString('en-US')} {counts.frames === 1 ? 'frame' : 'frames'}{' '}
+          {cardLibrary ? 'from the card' : 'in this folder'}
         </span>
-        <button
-          type="button"
-          onClick={onChooseAssets}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1 text-[11px] text-bone hover:border-brass"
-          title="Pick the folder that holds icons/ and the spell→animation map"
-        >
-          <Images size={12} aria-hidden />
-          Frame folder
-        </button>
+        <div className="ml-auto flex items-center gap-1.5">
+          {cardStatus === 'loading' && (
+            <span className="font-mono text-[9px] text-muted">Loading card…</span>
+          )}
+          {cardSets.length > 0 && (
+            <label className="flex items-center gap-1 font-mono text-[9px] text-muted">
+              <span className="sr-only">Card frame set</span>
+              <select
+                value={cardStem ?? ''}
+                onChange={(event) => {
+                  const stem = event.target.value;
+                  if (stem) void loadCardSet(stem);
+                }}
+                aria-label="Card frame set"
+                className="h-7 max-w-[136px] rounded-sm border border-line bg-ink px-1 text-[10px] text-bone focus:border-brass focus:outline-none"
+              >
+                {cardSets.map((entry) => (
+                  <option key={entry.stem} value={entry.stem}>
+                    {entry.stem}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadCardSet(cardStem ?? undefined)}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-line px-2.5 py-1 text-[11px] text-bone hover:border-brass"
+            title="Load a frame set from the card the server can see"
+          >
+            <HardDrive size={12} aria-hidden />
+            Card
+          </button>
+          <button
+            type="button"
+            onClick={onChooseAssets}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1 text-[11px] text-bone hover:border-brass"
+            title="Pick the folder that holds icons/ and the spell→animation map"
+          >
+            <Images size={12} aria-hidden />
+            Frame folder
+          </button>
+        </div>
       </div>
+
+      {cardError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b border-line bg-ember/10 px-4 py-1.5 font-mono text-[9px] text-bone"
+        >
+          <span className="uppercase tracking-[0.14em] text-ember">Card</span>
+          <span className="min-w-0 truncate">{cardError}</span>
+        </div>
+      )}
 
       {assetPick && (
         <div

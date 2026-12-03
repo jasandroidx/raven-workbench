@@ -6,7 +6,7 @@
  * attach the sequence from Sprites and the clip from Voices and play both at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileWarning, FolderOpen, HardDrive, Plus, Search, Wand2, X } from 'lucide-react';
+import { FileWarning, FolderOpen, HardDrive, ImageOff, Plus, Search, Wand2, X } from 'lucide-react';
 import type { ImportSummary } from '@/catalog/protocol';
 import type { CatalogHandle } from '@/features/browse/useCatalog';
 import { cn } from '@/lib/utils';
@@ -44,6 +44,8 @@ const TABS: { key: ForgeTab; label: string; note: string }[] = [
 ];
 
 const ACCEPT = '.bam,.bamc,.pvrz,.spl,.wav,.wavc,.ogg,.mp3,.flac,.png';
+/** Thumbnail tiles per page: enough to fill the panel, not enough to storm the server. */
+const FRAME_PAGE = 24;
 
 export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: Props) {
   const forge = useForge();
@@ -54,6 +56,7 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
   const [cardFilter, setCardFilter] = useState('');
   /** Creature-animation sets on the card; null until the panel is first opened. */
   const [frameSets, setFrameSets] = useState<CardFrameSet[] | null>(null);
+  const [frameLimit, setFrameLimit] = useState(FRAME_PAGE);
   const [opening, setOpening] = useState<string | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
   const filesInput = useRef<HTMLInputElement>(null);
@@ -103,7 +106,7 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
     return () => window.removeEventListener('keydown', onKey);
   }, [cardOpen]);
 
-  // The frame index walks 65k PNG names, so it is asked for only when the Card panel opens.
+  // The frame index walks every PNG name, so it is asked for only when the Card panel opens.
   useEffect(() => {
     if (!cardOpen || frameSets !== null) return;
     let cancelled = false;
@@ -128,6 +131,16 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
     const needle = cardFilter.trim().toLowerCase();
     return needle ? frameSets.filter((entry) => entry.stem.toLowerCase().includes(needle)) : frameSets;
   }, [frameSets, cardFilter]);
+
+  const visibleFrames = useMemo(
+    () => frameMatches.slice(0, frameLimit),
+    [frameMatches, frameLimit],
+  );
+
+  // A new filter or a fresh panel starts at the first page, not wherever the last one ended.
+  useEffect(() => {
+    if (cardOpen) setFrameLimit(FRAME_PAGE);
+  }, [cardOpen, cardFilter]);
 
   async function openCardFile(entry: CardBam | CardWav | CardSpl) {
     setOpening(entry.name);
@@ -281,7 +294,8 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
         <div
           role="dialog"
           aria-label="Card library"
-          className="absolute right-4 top-[52px] z-30 flex max-h-[70%] w-[440px] max-w-[calc(100%-2rem)] flex-col border border-line-strong bg-cabinet shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
+          aria-modal="true"
+          className="absolute right-4 top-[52px] z-30 flex max-h-[78%] w-[640px] max-w-[calc(100%-2rem)] flex-col border border-line-strong bg-cabinet shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
         >
           <div className="flex items-center gap-2 border-b border-line px-3 py-2">
             <HardDrive size={13} className="text-brass" aria-hidden />
@@ -316,6 +330,10 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
               {frameSets ? ` · ${frameSets.length} frame sets` : ''} · frames, cycles and
               containers read from the files themselves
             </p>
+            <p className="mt-0.5 font-mono text-[9px] leading-relaxed text-muted/70">
+              CD1 sets holding only 1×1 placeholder frames are marked “no preview” and do not
+              open. Tile counts are allocated slots; opening a set plays its filled frames only.
+            </p>
           </div>
 
           {cardError && (
@@ -325,6 +343,38 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
           )}
 
           <div className="min-h-0 flex-1 overflow-auto">
+            {frameMatches.length > 0 && (
+              <div>
+                <p className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-cabinet px-3 pb-1 pt-2 font-mono text-[9px] uppercase tracking-[0.14em] text-brass">
+                  <span>Creature frames · CD1</span>
+                  <span className="normal-case tracking-normal text-muted">
+                    {frameMatches.length} sets · showing {visibleFrames.length}
+                  </span>
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 px-2 pb-2">
+                  {visibleFrames.map((entry) => (
+                    <FrameTile
+                      key={entry.stem}
+                      entry={entry}
+                      opening={opening}
+                      onOpen={openCardFrames}
+                    />
+                  ))}
+                </div>
+                {visibleFrames.length < frameMatches.length && (
+                  <div className="px-2 pb-2">
+                    <button
+                      type="button"
+                      onClick={() => setFrameLimit((limit) => limit + FRAME_PAGE)}
+                      className="w-full rounded-sm border border-line/60 bg-raised/40 px-2 py-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-brass hover:border-brass"
+                    >
+                      Show {Math.min(FRAME_PAGE, frameMatches.length - visibleFrames.length)} more ·{' '}
+                      {frameMatches.length - visibleFrames.length} left
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {cardMatches.bams.length > 0 && (
               <div>
                 <p className="sticky top-0 bg-cabinet px-3 pb-1 pt-2 font-mono text-[9px] uppercase tracking-[0.14em] text-brass">
@@ -395,35 +445,6 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
                     </span>
                   </button>
                 ))}
-              </div>
-            )}
-            {frameMatches.length > 0 && (
-              <div>
-                <p className="sticky top-0 bg-cabinet px-3 pb-1 pt-2 font-mono text-[9px] uppercase tracking-[0.14em] text-brass">
-                  Creature frames
-                </p>
-                {frameMatches.slice(0, 240).map((entry) => (
-                  <button
-                    key={entry.stem}
-                    type="button"
-                    onClick={() => void openCardFrames(entry)}
-                    disabled={opening !== null}
-                    aria-label={`Open frames ${entry.stem}`}
-                    className="flex w-full items-baseline gap-2 border-b border-line/40 px-3 py-1.5 text-left hover:bg-raised disabled:opacity-50"
-                  >
-                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-bone">
-                      {entry.stem}
-                    </span>
-                    <span className="shrink-0 font-mono text-[9px] text-muted">
-                      {entry.frames} f · {entry.dir}
-                    </span>
-                  </button>
-                ))}
-                {frameMatches.length > 240 && (
-                  <p className="px-3 py-1.5 font-mono text-[9px] leading-relaxed text-muted">
-                    Showing 240 of {frameMatches.length} frame sets — type a stem to narrow.
-                  </p>
-                )}
               </div>
             )}
             {cardMatches.bams.length === 0 &&
@@ -507,5 +528,72 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
         </div>
       )}
     </div>
+  );
+}
+
+/** One gallery tile: the server's chosen real frame, or an honest empty state. */
+function FrameTile({
+  entry,
+  opening,
+  onOpen,
+}: {
+  entry: CardFrameSet;
+  opening: string | null;
+  onOpen: (entry: CardFrameSet) => Promise<void>;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const empty = !entry.thumb || failed;
+  const actionable = ready && !empty;
+  const allocated = `${entry.frames} allocated ${entry.frames === 1 ? 'frame' : 'frames'}`;
+  return (
+    <button
+      type="button"
+      onClick={() => void onOpen(entry)}
+      disabled={opening !== null || !actionable}
+      aria-busy={!empty && !ready}
+      aria-label={
+        empty
+          ? `No preview for ${entry.stem}, ${allocated}`
+          : ready
+            ? `Open frames ${entry.stem}, ${allocated}`
+            : `Loading preview for ${entry.stem}, ${allocated}`
+      }
+      title={
+        empty
+          ? `${entry.stem} · ${allocated} · no filled frame in this CD1 set`
+          : ready
+            ? `${entry.stem} · ${allocated} · ${entry.dir}`
+            : `${entry.stem} · loading preview…`
+      }
+      className="group flex min-w-0 flex-col overflow-hidden rounded-sm border border-line/60 bg-ink/30 text-left hover:border-brass disabled:opacity-50"
+    >
+      {empty ? (
+        <span className="flex h-20 w-full items-center justify-center gap-1 overflow-hidden bg-[radial-gradient(circle_at_50%_45%,rgba(198,162,76,0.08),transparent_65%)]">
+          <ImageOff size={14} className="text-muted" aria-hidden />
+          <span className="font-mono text-[8px] uppercase tracking-[0.12em] text-muted">no preview</span>
+        </span>
+      ) : (
+        <span className="flex h-20 w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_45%,rgba(198,162,76,0.10),transparent_65%)]">
+          <img
+            src={entry.thumb ?? undefined}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setReady(true)}
+            onError={() => setFailed(true)}
+            className="max-h-[76px] max-w-full object-contain [image-rendering:pixelated]"
+          />
+        </span>
+      )}
+      <span className="flex w-full items-baseline gap-1 border-t border-line/50 px-1.5 py-1">
+        <span className="min-w-0 flex-1 truncate font-mono text-[9px] text-bone">
+          {entry.stem}
+        </span>
+        <span className="shrink-0 font-mono text-[8px] text-muted">
+          {entry.frames} {entry.frames === 1 ? 'slot' : 'slots'}
+        </span>
+      </span>
+    </button>
   );
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fetchCardFile, fetchCardFrameSets, fetchCardLibrary, formatBytes } from '../card';
+import {
+  fetchCardFile,
+  fetchCardFrameFiles,
+  fetchCardFrameSets,
+  fetchCardLibrary,
+  formatBytes,
+} from '../card';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -95,6 +101,25 @@ describe('card library', () => {
     expect(file.name).toBe('States.BAM');
     expect(file.size).toBe(4);
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  });
+
+  it('opens only the filled frames of a card set', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/api/frames')) {
+        return json({ frames: [{ index: 12, name: 'MDR21101_f12.png', url: '/frame' }] });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const files = await fetchCardFrameFiles(
+      { stem: 'MDR21101', frames: 108, dir: 'creatures' },
+      fetcher,
+    );
+    expect(calls[0]).toContain('/api/frames?set=MDR21101&filled=1');
+    expect(files.map((file) => file.name)).toEqual(['MDR21101_f12.png']);
   });
 
   it('names the status when a file cannot be read', async () => {

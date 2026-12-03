@@ -359,7 +359,21 @@ async function readMapCandidates(
   return out;
 }
 
-/** Let React paint the progress bar before a synchronous index pass. */
+/**
+ * Let React paint the progress bar before a synchronous index pass. A hidden tab does not
+ * run requestAnimationFrame at all, so a timer guarantees the import can continue there;
+ * otherwise a page opened in the background would sit at 0 / N forever.
+ */
 function nextPaint(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 50);
+    requestAnimationFrame(finish);
+  });
 }

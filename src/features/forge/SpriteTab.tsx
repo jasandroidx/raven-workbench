@@ -72,6 +72,14 @@ const ZOOMS: (number | 'fit')[] = ['fit', 1, 2, 4, 8];
 export function SpriteTab({ docs, busy, onAddFiles, onLoadDemo, onUpdateDoc, onRemoveDoc }: Props) {
   const [docId, setDocId] = useState<string | null>(null);
   const doc = useMemo(() => docs.find((entry) => entry.id === docId) ?? docs[0] ?? null, [docs, docId]);
+  const seenDocIds = useRef(new Set(docs.map((entry) => entry.id)));
+  // Opening a card BAM or frame set appends a document; show the one that just arrived
+  // instead of leaving the stage on the first document in the list.
+  useEffect(() => {
+    const added = docs.find((entry) => !seenDocIds.current.has(entry.id));
+    seenDocIds.current = new Set(docs.map((entry) => entry.id));
+    if (added) setDocId(added.id);
+  }, [docs]);
   const [sequenceIndex, setSequenceIndex] = useState(0);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);

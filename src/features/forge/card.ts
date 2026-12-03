@@ -56,6 +56,8 @@ export type CardFrameSet = {
   frames: number;
   /** The `icons/creatures*` folder the winning copy came from. */
   dir: string;
+  /** First frame as a servable URL; null when the server has no preview for the set. */
+  thumb?: string | null;
 };
 
 /** One frame of a set, as the server lists it. */
@@ -111,7 +113,10 @@ export async function fetchCardFrameFiles(
   set: CardFrameSet,
   fetcher: Fetcher = fetch,
 ): Promise<File[]> {
-  const response = await fetchRetryingUnknown(fetcher, `/api/frames?set=${encodeURIComponent(set.stem)}`);
+  const response = await fetchRetryingUnknown(
+    fetcher,
+    `/api/frames?set=${encodeURIComponent(set.stem)}&filled=1`,
+  );
   if (!response.ok) {
     throw new Error(`the server answered ${response.status} for ${set.stem}`);
   }
@@ -119,7 +124,7 @@ export async function fetchCardFrameFiles(
   const frames = asArray<CardFrame>(body?.frames).filter(
     (frame) => frame && typeof frame.url === 'string' && typeof frame.index === 'number',
   );
-  if (frames.length === 0) throw new Error(`the server listed no frames for ${set.stem}`);
+  if (frames.length === 0) throw new Error(`the server listed no filled frames for ${set.stem}`);
   // A 531-frame set took ~17 s with an unbounded Promise.all; eight at a time keeps the
   // worst set responsive without serialising every fetch.
   return mapLimit(frames, 8, async (frame) => {

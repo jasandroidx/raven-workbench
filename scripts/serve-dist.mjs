@@ -76,6 +76,9 @@ const COMPRESSIBLE = new Set([
 ]);
 const MIN_COMPRESS_BYTES = 1024;
 
+/** A 1x1 transparent PNG in this extraction is 70 bytes; real creature frames are larger. */
+const FILLED_FRAME_MIN_BYTES = 128;
+
 /**
  * The record roles the Browse import needs. `animations.csv` is the frozen contract's
  * name; `manifest-cd2.csv` is the extraction on this machine. Either satisfies the role.
@@ -164,8 +167,8 @@ function rootsFor(card) {
       ? [path.join(card, 'game', 'override-soa-backup'), path.join(card, 'sounds')]
       : [];
   // Creature animations were extracted as `<stem>_f<frame>.png` sets, split by CD folder.
-  // They are not BAMs, so they need their own index: 593 sets / 65,606 frames on the card the
-  // workbench was built for. The server groups them and hands the browser one set at a time.
+  // They are not BAMs, so they need their own index; the counts are whatever this card holds.
+  // The server groups them and hands the browser one set at a time.
   const frames = process.env.RAVEN_FRAME_DIRS
     ? listOf(process.env.RAVEN_FRAME_DIRS)
     : card
@@ -354,6 +357,8 @@ const LIST_LIMIT = (() => {
  */
 let indexCache = null;
 let indexBuild = null;
+/** Chosen preview frame per card index snapshot and stem; null means "no filled frame". */
+const thumbCache = new WeakMap();
 
 assignRoots(cardRoot);
 
@@ -516,7 +521,16 @@ async function scanFrames() {
     }
   }
   const sets = [...byStem.entries()]
-    .map(([stem, group]) => ({ stem, frames: group.frames.length, dir: path.basename(group.dir) }))
+    .map(([stem, group]) => {
+      return {
+        stem,
+        frames: group.frames.length,
+        dir: path.basename(group.dir),
+        // The first frame is often a 1x1 placeholder in a 108-slot creature BAM. The preview
+        // endpoint finds a filled frame on demand, so the index itself stays a name scan.
+        thumb: `/api/thumb?set=${encodeURIComponent(stem)}`,
+      };
+    })
     .sort((left, right) => left.stem.localeCompare(right.stem));
   const frames = [...byStem.values()].reduce((sum, group) => sum + group.frames.length, 0);
   return { byStem, sets, counts: { sets: sets.length, frames } };
@@ -650,6 +664,28 @@ function sendJson(req, res, status, body, headers = null) {
     'Cache-Control': 'no-store',
   });
   res.end(req.method === 'HEAD' ? undefined : text);
+}
+
+/**
+ * The frames in a set that carry pixels. Creature BAMs often reserve 108 slots for nine
+ * directions and fill only one; the rest are 1x1 transparent PNGs. Returned in frame order.
+ */
+async function filledFrames(group, limit = Number.POSITIVE_INFINITY) {
+  const out = [];
+  const ordered = [...group.frames].sort((left, right) => left.index - right.index);
+  for (const frame of ordered) {
+    let size = 0;
+    try {
+      size = (await stat(path.join(group.dir, frame.name))).size;
+    } catch {
+      continue;
+    }
+    if (size > FILLED_FRAME_MIN_BYTES) {
+      out.push(frame);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
 }
 
 /**
@@ -901,15 +937,21 @@ const server = createServer(async (req, res) => {
           sendJson(req, res, 404, { error: `No frame set '${requested}'.` });
           return;
         }
+        const onlyFilled = url.searchParams.get('filled') === '1';
+        const selected = onlyFilled
+          ? await filledFrames(group)
+          : [...group.frames].sort((left, right) => left.index - right.index);
+        if (onlyFilled && selected.length === 0) {
+          sendJson(req, res, 404, { error: `No filled frames in '${stem}'.` });
+          return;
+        }
         sendJson(req, res, 200, {
           stem,
-          frames: [...group.frames]
-            .sort((left, right) => left.index - right.index)
-            .map((frame) => ({
-              index: frame.index,
-              name: frame.name,
-              url: assetUrl(path.join(group.dir, frame.name)),
-            })),
+          frames: selected.map((frame) => ({
+            index: frame.index,
+            name: frame.name,
+            url: assetUrl(path.join(group.dir, frame.name)),
+          })),
         });
         return;
       }
@@ -919,6 +961,43 @@ const server = createServer(async (req, res) => {
         counts: data.counts,
         truncated: { sets: sets.length < data.sets.length },
       });
+    } catch (error) {
+      sendIndexFailure(req, res, error);
+    }
+    return;
+  }
+  if (pathname === '/api/thumb' || pathname === '/api/thumb/') {
+    try {
+      const data = (await withDeadline(currentIndex())).frames;
+      const requested = url.searchParams.get('set');
+      const stem = (requested || '').trim().toUpperCase();
+      const group = stem ? data.byStem.get(stem) : null;
+      if (!group) {
+        sendJson(req, res, 404, { error: `No frame set '${requested ?? ''}'.` });
+        return;
+      }
+      // One lookup per set per index snapshot: scrolling past the same tile again must not
+      // re-stat 108 placeholder frames.
+      let cache = thumbCache.get(data);
+      if (!cache) {
+        cache = new Map();
+        thumbCache.set(data, cache);
+      }
+      if (!cache.has(stem)) {
+        const [first] = await filledFrames(group, 1);
+        cache.set(stem, first ?? null);
+      }
+      const frame = cache.get(stem);
+      if (!frame) {
+        sendJson(req, res, 404, { error: `No filled frame in '${stem}'.` });
+        return;
+      }
+      res.writeHead(302, {
+        ...SECURITY_HEADERS,
+        Location: assetUrl(path.join(group.dir, frame.name)),
+        'Cache-Control': 'private, max-age=300',
+      });
+      res.end();
     } catch (error) {
       sendIndexFailure(req, res, error);
     }

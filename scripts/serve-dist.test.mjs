@@ -140,9 +140,9 @@ async function makeCard() {
   const icons = path.join(base, 'icons');
   await mkdir(path.join(icons, 'creatures'), { recursive: true });
   await writeFile(path.join(icons, 'manifest.csv'), 'file,png\nA.bam,icons/items/A_f0.png\n');
-  for (const name of ['ABATG1E_f0.png', 'ABATG1E_f1.png', 'ABATG1E_f2.png']) {
-    await writeFile(path.join(icons, 'creatures', name), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  }
+  await writeFile(path.join(icons, 'creatures', 'ABATG1E_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  await writeFile(path.join(icons, 'creatures', 'ABATG1E_f1.png'), Buffer.alloc(200, 0x89));
+  await writeFile(path.join(icons, 'creatures', 'ABATG1E_f2.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
   const bams = path.join(base, 'bams');
   await mkdir(bams, { recursive: true });
@@ -187,9 +187,10 @@ async function makeCardTree() {
   // folders, and the server must keep the copy with the most frames.
   const cd3 = path.join(cardRoot, 'icons', 'creatures-cd3');
   await mkdir(cd3, { recursive: true });
-  for (const index of [0, 1, 2]) {
-    await writeFile(path.join(cd3, `ABATG1_f${index}.png`), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  }
+  await writeFile(path.join(cd3, 'ABATG1_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  // Frame 0 is a 1x1 placeholder; the gallery must pick this filled frame instead.
+  await writeFile(path.join(cd3, 'ABATG1_f1.png'), Buffer.alloc(200, 0x89));
+  await writeFile(path.join(cd3, 'ABATG1_f2.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   const creatures = path.join(cardRoot, 'icons', 'creatures');
   await mkdir(creatures, { recursive: true });
   await writeFile(path.join(creatures, 'ABATG1_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -234,12 +235,9 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       // index them and be allowed to serve them, or /api/library advertises 403s.
       world.frames = path.join(world.base, 'frames-outside');
       await mkdir(world.frames, { recursive: true });
-      for (const index of [0, 1, 2]) {
-        await writeFile(
-          path.join(world.frames, `ABATG1E_f${index}.png`),
-          Buffer.from([0x89, 0x50, 0x4e, 0x47]),
-        );
-      }
+      await writeFile(path.join(world.frames, 'ABATG1E_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      await writeFile(path.join(world.frames, 'ABATG1E_f1.png'), Buffer.alloc(200, 0x89));
+      await writeFile(path.join(world.frames, 'ABATG1E_f2.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
       world.spls = path.join(world.base, 'spls-outside');
       await mkdir(world.spls, { recursive: true });
       await writeFile(
@@ -477,7 +475,18 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.equal(data.counts.sets, 2);
       assert.equal(data.counts.frames, 4);
       const set = data.sets.find((entry) => entry.stem === 'ABATG1');
-      assert.deepEqual(set, { stem: 'ABATG1', frames: 3, dir: 'creatures-cd3' });
+      assert.deepEqual(set, {
+        stem: 'ABATG1',
+        frames: 3,
+        dir: 'creatures-cd3',
+        thumb: set.thumb,
+      });
+      assert.match(set.thumb, /^\/api\/thumb\?set=ABATG1$/);
+      const thumbnail = await request(cardRootServer.port, set.thumb);
+      assert.equal(thumbnail.status, 302);
+      assert.match(decodeURIComponent(thumbnail.headers.location), /ABATG1_f1\.png$/);
+      assert.equal((await request(cardRootServer.port, thumbnail.headers.location)).status, 200);
+      assert.equal((await request(cardRootServer.port, '/api/thumb?set=NOPE')).status, 404);
 
       const detail = JSON.parse(
         (await request(cardRootServer.port, '/api/frames?set=abatg1')).body.toString(),
@@ -485,6 +494,15 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.equal(detail.stem, 'ABATG1');
       assert.deepEqual(detail.frames.map((frame) => frame.index), [0, 1, 2]);
       assert.ok(detail.frames.every((frame) => /ABATG1_f\d\.png/.test(frame.name)));
+      const filled = JSON.parse(
+        (await request(cardRootServer.port, '/api/frames?set=ABATG1&filled=1')).body.toString(),
+      );
+      assert.deepEqual(filled.frames.map((frame) => frame.index), [1]);
+      assert.equal(filled.frames[0].name, 'ABATG1_f1.png');
+      assert.equal(
+        (await request(cardRootServer.port, '/api/frames?set=ACOWG1E&filled=1')).status,
+        404,
+      );
       assert.equal((await request(cardRootServer.port, '/api/frames?set=NOPE')).status, 404);
 
       // The same number under the same name in the other answer, not a recursive PNG count.
@@ -515,6 +533,9 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         library.spls[0].url,
       ];
       const set = frames.sets.find((entry) => entry.stem === 'ABATG1E');
+      const thumbnail = await request(worldServer.port, set.thumb);
+      assert.equal(thumbnail.status, 302);
+      advertised.push(thumbnail.headers.location);
       const detail = JSON.parse(
         (await request(worldServer.port, `/api/frames?set=${set.stem}`)).body.toString(),
       );
