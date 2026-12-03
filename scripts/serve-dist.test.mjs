@@ -1,0 +1,488 @@
+/**
+ * Smoke test for scripts/serve-dist.mjs.
+ *
+ * Requires `npm run build` first: it serves the real dist/ and spawns the real script on
+ * an ephemeral port. The pack folders are temporary, so the test never reads the user's
+ * Downloads folder and never serves pack bytes.
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = path.join(root, 'dist');
+const script = path.join(root, 'scripts', 'serve-dist.mjs');
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createNetServer();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function request(port, requestPath, { method = 'GET', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { host: '127.0.0.1', port, path: requestPath, method, headers, agent: false },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function startServer(env) {
+  const port = await freePort();
+  const child = spawn(process.execPath, [script], {
+    cwd: root,
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      // The tests must never read the real card or a user folder through a leftover env.
+      RAVEN_CARD_DIR: '',
+      RAVEN_PACK_DIR: '',
+      RAVEN_ICON_DIR: '',
+      RAVEN_BAM_DIRS: '',
+      RAVEN_WAV_DIRS: '',
+      ...env,
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk;
+  });
+
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (child.exitCode !== null) break;
+    try {
+      const res = await request(port, '/health');
+      if (res.status === 200 || res.status === 503) return { port, child };
+    } catch {
+      // Not listening yet.
+    }
+    await delay(100);
+  }
+
+  child.kill('SIGTERM');
+  throw new Error(`server did not start (exit ${child.exitCode}): ${stderr}`);
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null) return;
+  child.kill('SIGTERM');
+  await Promise.race([once(child, 'exit'), delay(3000)]);
+  if (child.exitCode === null) {
+    child.kill('SIGKILL');
+    await once(child, 'exit');
+  }
+}
+
+async function makePack() {
+  const pack = await mkdtemp(path.join(tmpdir(), 'raven-pack-'));
+  for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+    await writeFile(path.join(pack, name), '');
+  }
+  await mkdir(path.join(pack, 'icons'));
+  await writeFile(path.join(pack, 'icons', 'manifest.csv'), '');
+  return pack;
+}
+
+/** A tiny BAM V1 header: signature, version, frame count, cycle count, then padding. */
+function bamHeader(frames, cycles, version = 'V1  ') {
+  const head = Buffer.alloc(24);
+  head.write('BAM ', 0, 'latin1');
+  head.write(version, 4, 'latin1');
+  head.writeUInt16LE(frames, 8);
+  head.writeUInt16LE(cycles, 10);
+  return head;
+}
+
+/** A card-shaped fixture: pack CSVs, icon frames, one real BAM, one impostor, two wavs. */
+async function makeCard() {
+  const base = await mkdtemp(path.join(tmpdir(), 'raven-card-'));
+  const pack = path.join(base, 'baldur-pack');
+  await mkdir(pack, { recursive: true });
+  for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+    await writeFile(path.join(pack, name), 'a,b\n1,2\n');
+  }
+  await mkdir(path.join(pack, 'icons'), { recursive: true });
+  await writeFile(path.join(pack, 'icons', 'manifest.csv'), 'file,png\nA.bam,icons/items/A_f0.png\n');
+
+  const icons = path.join(base, 'icons');
+  await mkdir(path.join(icons, 'creatures'), { recursive: true });
+  await writeFile(path.join(icons, 'manifest.csv'), 'file,png\nA.bam,icons/items/A_f0.png\n');
+  for (const name of ['ABATG1E_f0.png', 'ABATG1E_f1.png', 'ABATG1E_f2.png']) {
+    await writeFile(path.join(icons, 'creatures', name), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  }
+
+  const bams = path.join(base, 'bams');
+  await mkdir(bams, { recursive: true });
+  await writeFile(path.join(bams, 'real.BAM'), bamHeader(3, 1));
+  await writeFile(path.join(bams, 'v2.bam'), bamHeader(9, 2, 'V2  '));
+  const impostor = Buffer.from('WED V1.3 not a bam at all');
+  await writeFile(path.join(bams, 'tiles.bam'), impostor);
+
+  const wavs = path.join(base, 'wavs');
+  await mkdir(wavs, { recursive: true });
+  await writeFile(path.join(wavs, 'cue.wav'), Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(40)]));
+  await writeFile(path.join(wavs, 'voice.wav'), Buffer.concat([Buffer.from('WAVC'), Buffer.alloc(40)]));
+  return { base, pack, icons, bams, wavs };
+}
+
+/**
+ * A card-shaped tree: `bg2/baldur-pack` plus the game folders the server auto-detects under
+ * a card root. Used to prove a mounted card wins over the fallback pack on this machine.
+ */
+async function makeCardTree() {
+  const base = await mkdtemp(path.join(tmpdir(), 'raven-cardroot-'));
+  const cardRoot = path.join(base, 'bg2');
+  const pack = path.join(cardRoot, 'baldur-pack');
+  await mkdir(pack, { recursive: true });
+  for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+    await writeFile(path.join(pack, name), 'a,b\n1,2\n');
+  }
+  await mkdir(path.join(pack, 'icons'), { recursive: true });
+  await writeFile(path.join(pack, 'icons', 'manifest.csv'), 'file,png\n');
+  const override = path.join(cardRoot, 'game', 'override');
+  await mkdir(override, { recursive: true });
+  await writeFile(path.join(override, 'fromcard.BAM'), bamHeader(2, 1));
+  await writeFile(
+    path.join(override, 'fromcard.SPL'),
+    Buffer.concat([Buffer.from('SPL V1  '), Buffer.alloc(106)]),
+  );
+  const voices = path.join(cardRoot, 'game', 'override-soa-backup');
+  await mkdir(voices, { recursive: true });
+  await writeFile(path.join(voices, 'fromcard.wav'), Buffer.concat([Buffer.from('WAVC'), Buffer.alloc(40)]));
+
+  // Creature frames live as `<stem>_f<frame>.png` sets. The same stem is split across CD
+  // folders, and the server must keep the copy with the most frames.
+  const cd3 = path.join(cardRoot, 'icons', 'creatures-cd3');
+  await mkdir(cd3, { recursive: true });
+  for (const index of [0, 1, 2]) {
+    await writeFile(path.join(cd3, `ABATG1_f${index}.png`), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  }
+  const creatures = path.join(cardRoot, 'icons', 'creatures');
+  await mkdir(creatures, { recursive: true });
+  await writeFile(path.join(creatures, 'ABATG1_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  await writeFile(path.join(creatures, 'ACOWG1E_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  return { base, cardRoot };
+}
+
+if (!existsSync(path.join(dist, 'index.html'))) {
+  test('serve-dist smoke test', { skip: 'run `npm run build` first' }, () => {});
+} else {
+  describe('serve-dist', () => {
+    let present;
+    let missing;
+    let presentPack;
+    let emptyPack;
+    let card;
+    let cardServer;
+    let cardTree;
+    let cardRootServer;
+    let jsPath;
+    let wasmPath;
+
+    before(async () => {
+      const index = await readFile(path.join(dist, 'index.html'), 'utf8');
+      jsPath = index.match(/\/assets\/index-[^"]+\.js/)?.[0];
+      const wasm = (await readdir(path.join(dist, 'assets'))).find((name) => name.endsWith('.wasm'));
+      assert.ok(jsPath, 'index.html references the built JS');
+      assert.ok(wasm, 'dist/assets contains the wasm worker');
+      wasmPath = `/assets/${wasm}`;
+
+      presentPack = await makePack();
+      emptyPack = await mkdtemp(path.join(tmpdir(), 'raven-empty-'));
+      card = await makeCard();
+      cardTree = await makeCardTree();
+
+      present = await startServer({ RAVEN_PACK_DIR: presentPack });
+      try {
+        missing = await startServer({ RAVEN_PACK_DIR: emptyPack });
+        cardServer = await startServer({
+          RAVEN_PACK_DIR: card.pack,
+          RAVEN_ICON_DIR: card.icons,
+          RAVEN_BAM_DIRS: card.bams,
+          RAVEN_WAV_DIRS: card.wavs,
+        });
+        // A mounted card, with a different fallback pack configured on purpose: the card's
+        // own baldur-pack and game folders must win.
+        cardRootServer = await startServer({
+          RAVEN_CARD_DIR: cardTree.cardRoot,
+          RAVEN_PACK_DIR: presentPack,
+        });
+      } catch (error) {
+        await Promise.all([stopServer(present.child), stopServer(missing?.child)]);
+        throw error;
+      }
+    });
+
+    after(async () => {
+      await Promise.all([
+        stopServer(present?.child),
+        stopServer(missing?.child),
+        stopServer(cardServer?.child),
+        stopServer(cardRootServer?.child),
+      ]);
+      await Promise.all([
+        presentPack ? rm(presentPack, { recursive: true, force: true }) : null,
+        emptyPack ? rm(emptyPack, { recursive: true, force: true }) : null,
+        card ? rm(card.base, { recursive: true, force: true }) : null,
+        cardTree ? rm(cardTree.base, { recursive: true, force: true }) : null,
+      ]);
+    });
+
+    test('root serves the built index', async () => {
+      const res = await request(present.port, '/');
+      assert.equal(res.status, 200);
+      assert.match(res.headers['content-type'], /text\/html/);
+      assert.match(res.body.toString(), /<title>Raven Workbench/);
+    });
+
+    test('health reports the build, readiness and filename check', async () => {
+      const res = await request(present.port, '/health');
+      assert.equal(res.status, 200);
+      assert.match(res.headers['content-type'], /application\/json/);
+      const health = JSON.parse(res.body.toString());
+      assert.match(health.build, /^[0-9a-f]{12}$/);
+      assert.equal(health.status, 'ok');
+      assert.equal(health.ready, true);
+      assert.equal(health.pack.present, true);
+      assert.equal(health.pack.checked, 'filenames');
+    });
+
+    test('health trailing slash is the same JSON', async () => {
+      const res = await request(present.port, '/health/');
+      assert.equal(res.status, 200);
+      assert.match(res.headers['content-type'], /application\/json/);
+      assert.equal(JSON.parse(res.body.toString()).ready, true);
+    });
+
+    test('missing pack is degraded and not ready', async () => {
+      const res = await request(missing.port, '/health');
+      assert.equal(res.status, 200);
+      const health = JSON.parse(res.body.toString());
+      assert.equal(health.status, 'degraded');
+      assert.equal(health.ready, false);
+      assert.equal(health.pack.present, false);
+      assert.ok(health.pack.missing.length >= 3);
+    });
+
+    test('a mounted card takes precedence over the fallback pack', async () => {
+      const res = await request(cardRootServer.port, '/api/library');
+      assert.equal(res.status, 200);
+      const data = JSON.parse(res.body.toString());
+      // The card's own baldur-pack and game folders win, even though RAVEN_PACK_DIR points
+      // at another complete pack on this machine.
+      assert.equal(data.pack.label, 'baldur-pack');
+      assert.deepEqual(data.bams.map((bam) => bam.name), ['fromcard.BAM']);
+      assert.deepEqual(data.wavs.map((wav) => wav.name), ['fromcard.wav']);
+      assert.equal(data.counts.bams, 1);
+      assert.equal(data.counts.wavs, 1);
+      assert.equal(data.counts.spls, 1);
+      assert.equal(data.spls[0].name, 'fromcard.SPL');
+    });
+
+    test('the card frame sets are indexed with the richest copy and served in order', async () => {
+      const list = await request(cardRootServer.port, '/api/frames');
+      assert.equal(list.status, 200);
+      const data = JSON.parse(list.body.toString());
+      assert.equal(data.counts.sets, 2);
+      assert.equal(data.counts.frames, 4);
+      const set = data.sets.find((entry) => entry.stem === 'ABATG1');
+      assert.deepEqual(set, { stem: 'ABATG1', frames: 3, dir: 'creatures-cd3' });
+
+      const detail = JSON.parse(
+        (await request(cardRootServer.port, '/api/frames?set=abatg1')).body.toString(),
+      );
+      assert.equal(detail.stem, 'ABATG1');
+      assert.deepEqual(detail.frames.map((frame) => frame.index), [0, 1, 2]);
+      assert.ok(detail.frames.every((frame) => /ABATG1_f\d\.png/.test(frame.name)));
+      assert.equal((await request(cardRootServer.port, '/api/frames?set=NOPE')).status, 404);
+    });
+
+    test('the generated sample library is served as static files', async () => {
+      const bam = await request(present.port, '/demo/cinder-gate.bam');
+      assert.equal(bam.status, 200);
+      assert.equal(bam.body.subarray(0, 8).toString('latin1'), 'BAM V2  ');
+      assert.ok((await request(present.port, '/demo/MOS9000.PVRZ')).body.length > 0);
+      const spl = await request(present.port, '/demo/rven01.spl');
+      assert.equal(spl.status, 200);
+      assert.equal(spl.body.subarray(0, 8).toString('latin1'), 'SPL V1  ');
+    });
+
+    test('wasm is application/wasm and gzips losslessly', async () => {
+      const plain = await request(present.port, wasmPath);
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers['content-type'], 'application/wasm');
+      const gz = await request(present.port, wasmPath, { headers: { 'accept-encoding': 'gzip' } });
+      assert.equal(gz.headers['content-encoding'], 'gzip');
+      assert.equal(gunzipSync(gz.body).compare(plain.body), 0);
+    });
+
+    test('app routes fall back, missing assets do not', async () => {
+      const route = await request(present.port, '/creature/AATAQAH');
+      assert.equal(route.status, 200);
+      assert.match(route.headers['content-type'], /text\/html/);
+      assert.equal((await request(present.port, '/assets/nope.js')).status, 404);
+    });
+
+    test('raw, encoded, NUL and backslash traversal are refused', async () => {
+      for (const requestPath of [
+        '/../etc/passwd',
+        '/../../etc/passwd',
+        '/%2e%2e%2f%2e%2e%2fetc/passwd',
+        '/%00',
+        '/%5c..%5cetc%5cpasswd',
+      ]) {
+        assert.equal((await request(present.port, requestPath)).status, 403, requestPath);
+      }
+    });
+
+    test('gzip honors q-values, identity and Vary', async () => {
+      const plain = await request(present.port, jsPath);
+      assert.equal(plain.status, 200);
+
+      const zero = await request(present.port, jsPath, {
+        headers: { 'accept-encoding': 'gzip;q=0' },
+      });
+      assert.equal(zero.headers['content-encoding'], undefined);
+      assert.equal(zero.body.compare(plain.body), 0);
+
+      const half = await request(present.port, jsPath, {
+        headers: { 'accept-encoding': 'gzip;q=0.5' },
+      });
+      assert.equal(half.headers['content-encoding'], 'gzip');
+
+      const identity = await request(present.port, jsPath, {
+        headers: { 'accept-encoding': 'identity' },
+      });
+      assert.equal(identity.headers['content-encoding'], undefined);
+
+      const normal = await request(present.port, jsPath, {
+        headers: { 'accept-encoding': 'gzip' },
+      });
+      assert.equal(normal.headers['content-encoding'], 'gzip');
+      assert.equal(normal.headers.vary, 'Accept-Encoding');
+      assert.equal(gunzipSync(normal.body).compare(plain.body), 0);
+    });
+
+    test('POST is refused and HEAD health has no body', async () => {
+      assert.equal((await request(present.port, '/', { method: 'POST' })).status, 405);
+      const head = await request(present.port, '/health', { method: 'HEAD' });
+      assert.equal(head.status, 200);
+      assert.match(head.headers['content-type'], /application\/json/);
+      assert.equal(head.body.length, 0);
+    });
+
+    test('the card library lists pack urls, real BAMs and wav formats', async () => {
+      const res = await request(cardServer.port, '/api/library');
+      assert.equal(res.status, 200);
+      assert.match(res.headers['content-type'], /application\/json/);
+      assert.equal(res.headers['cache-control'], 'no-store');
+      const data = JSON.parse(res.body.toString());
+      assert.equal(data.available, true);
+      assert.equal(data.pack.label, 'baldur-pack');
+      for (const role of ['creature', 'item', 'spell', 'animation', 'icons']) {
+        assert.match(data.pack.files[role], /^\/api\/file\?path=/, role);
+      }
+      // The WED-with-a-.bam-name impostor is not a BAM and must not be listed.
+      assert.deepEqual(data.bams.map((bam) => bam.name).sort(), ['real.BAM', 'v2.bam']);
+      const real = data.bams.find((bam) => bam.name === 'real.BAM');
+      assert.equal(real.version, 'V1');
+      assert.equal(real.frames, 3);
+      assert.equal(real.cycles, 1);
+      assert.equal(real.bytes, 24);
+      assert.equal(real.group, 'bams');
+      const v2 = data.bams.find((bam) => bam.name === 'v2.bam');
+      assert.equal(v2.version, 'V2');
+      assert.deepEqual(
+        data.wavs.map((wav) => `${wav.name}:${wav.format}`).sort(),
+        ['cue.wav:riff', 'voice.wav:acm'],
+      );
+      assert.deepEqual(data.counts, { bams: 2, wavs: 2, spls: 0, frames: 3, icons: 1 });
+      assert.equal(data.available, true);
+
+      const health = JSON.parse((await request(cardServer.port, '/health')).body.toString());
+      assert.deepEqual(health.library, { available: true, bams: 2, wavs: 2, frames: 3 });
+    });
+
+    test('an empty folder has no pack and an empty library', async () => {
+      const data = JSON.parse((await request(missing.port, '/api/library')).body.toString());
+      assert.equal(data.pack, null);
+      assert.deepEqual(data.bams, []);
+      assert.deepEqual(data.wavs, []);
+      assert.equal(data.available, false);
+    });
+
+    test('/api/file serves library bytes and refuses everything else', async () => {
+      const data = JSON.parse((await request(cardServer.port, '/api/library')).body.toString());
+      const bam = data.bams.find((entry) => entry.name === 'real.BAM');
+      const served = await request(cardServer.port, bam.url);
+      assert.equal(served.status, 200);
+      assert.equal(served.headers['content-type'], 'application/octet-stream');
+      assert.match(served.headers['cache-control'], /private/);
+      assert.equal(served.body.toString('latin1').slice(0, 8), 'BAM V1  ');
+
+      const head = await request(cardServer.port, bam.url, { method: 'HEAD' });
+      assert.equal(head.status, 200);
+      assert.equal(Number(head.headers['content-length']), 24);
+      assert.equal(head.body.length, 0);
+
+      const icon = data.pack.files.icons;
+      const manifest = await request(cardServer.port, icon);
+      assert.equal(manifest.status, 200);
+      assert.match(manifest.body.toString(), /A\.bam/);
+    });
+
+    test('/api/file cannot leave its roots', async () => {
+      const outside = path.join(root, 'scripts', 'serve-dist.test.mjs');
+      const cases = [
+        `/api/file?path=${encodeURIComponent(outside)}`,
+        `/api/file?path=${encodeURIComponent('/etc/passwd')}`,
+        `/api/file?path=${encodeURIComponent(path.join(card.pack, '..', '..', '..', 'etc', 'passwd'))}`,
+        `/api/file?path=${encodeURIComponent(card.icons)}`,
+        '/api/file?path=%00',
+        '/api/file',
+      ];
+      for (const requestPath of cases) {
+        const res = await request(cardServer.port, requestPath);
+        assert.ok([400, 403, 404].includes(res.status), `${requestPath} -> ${res.status}`);
+        assert.notEqual(res.status, 200, requestPath);
+      }
+    });
+
+    test('unknown api routes are 404, never the SPA', async () => {
+      const res = await request(cardServer.port, '/api/nope');
+      assert.equal(res.status, 404);
+      assert.equal(res.body.toString(), 'Not found.');
+    });
+  });
+}

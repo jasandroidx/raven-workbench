@@ -21,8 +21,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // Published to the tailnet at :8443 by `tailscale serve`; the proxy is pinned
-    // to this port and Vite rejects unknown Host headers, so neither may drift.
+    // Dev server only: the published copy is the built app on 4173 (docs/TAILNET.md).
+    // Keep the port and host pinned so a dev session cannot drift onto another port.
     strictPort: true,
     host: '127.0.0.1',
     allowedHosts: ['boydscomp.tail20a090.ts.net'],

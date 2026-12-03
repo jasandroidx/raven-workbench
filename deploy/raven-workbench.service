@@ -1,0 +1,27 @@
+[Unit]
+Description=Raven Workbench (built app on 127.0.0.1:4173)
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/raven-workbench
+ExecStart=/usr/bin/node %h/raven-workbench/scripts/serve-dist.mjs
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4173
+# The BG2 extraction on the RAVENBENCH card powers the published build. %u is the user
+# running the unit, so the mount path stays correct if the machine is renamed.
+Environment=RAVEN_CARD_DIR=/run/media/%u/RAVENBENCH/bg2
+# Fallback pack for a machine without the card mounted at boot; README documents both.
+Environment=RAVEN_PACK_DIR=%h/Downloads/baldur
+Restart=always
+RestartSec=2
+SyslogIdentifier=raven-workbench
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target
