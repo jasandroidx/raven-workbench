@@ -131,38 +131,91 @@ async function findCardRoot() {
   return null;
 }
 
-const cardRoot = await findCardRoot();
-// The card's own extraction is the pack whenever the card is mounted; a machine without
-// the card uses the override or the folder this workbench was originally built against.
-const packDir = cardRoot
-  ? path.join(cardRoot, 'baldur-pack')
-  : process.env.RAVEN_PACK_DIR || path.join(homedir(), 'Downloads', 'baldur');
-const iconDir = process.env.RAVEN_ICON_DIR || (cardRoot ? path.join(cardRoot, 'icons') : null);
-const bamDirs = process.env.RAVEN_BAM_DIRS
-  ? listOf(process.env.RAVEN_BAM_DIRS)
-  : cardRoot
-    ? [path.join(cardRoot, 'game', 'override'), path.join(cardRoot, 'extracted')]
-    : [];
-const wavDirs = process.env.RAVEN_WAV_DIRS
-  ? listOf(process.env.RAVEN_WAV_DIRS)
-  : cardRoot
-    ? [path.join(cardRoot, 'game', 'override-soa-backup'), path.join(cardRoot, 'sounds')]
-    : [];
-// Creature animations were extracted as `<stem>_f<frame>.png` sets, split by CD folder. They
-// are not BAMs, so they need their own index: 593 sets / 65,754 PNGs on the card the workbench
-// was built for. The server groups them and hands the browser one set at a time.
-const frameDirs = process.env.RAVEN_FRAME_DIRS
-  ? listOf(process.env.RAVEN_FRAME_DIRS)
-  : cardRoot
-    ? ['creatures', 'creatures-cd3', 'creatures-cd4'].map((name) => path.join(cardRoot, 'icons', name))
-    : [];
-// Spell files are the other editable resource on the card; the Card panel lists them so a
-// visitor can open one without a file picker. They live beside the override BAMs.
-const splDirs = process.env.RAVEN_SPL_DIRS
-  ? listOf(process.env.RAVEN_SPL_DIRS)
-  : cardRoot
-    ? [path.join(cardRoot, 'game', 'override')]
-    : [];
+let cardRoot = await findCardRoot();
+let packDir = null;
+let iconDir = null;
+let bamDirs = [];
+let wavDirs = [];
+let frameDirs = [];
+let splDirs = [];
+let indexRoots = [];
+let watchedFiles = [];
+let signaturePaths = [];
+
+/**
+ * The directories a card root implies. The card's own extraction is the pack whenever the
+ * card is mounted; a machine without the card uses the override or the folder this workbench
+ * was originally built against. Every folder can be overridden, which is what the tests and a
+ * second install do.
+ */
+function rootsFor(card) {
+  const pack = card
+    ? path.join(card, 'baldur-pack')
+    : process.env.RAVEN_PACK_DIR || path.join(homedir(), 'Downloads', 'baldur');
+  const icons = process.env.RAVEN_ICON_DIR || (card ? path.join(card, 'icons') : null);
+  const bams = process.env.RAVEN_BAM_DIRS
+    ? listOf(process.env.RAVEN_BAM_DIRS)
+    : card
+      ? [path.join(card, 'game', 'override'), path.join(card, 'extracted')]
+      : [];
+  const wavs = process.env.RAVEN_WAV_DIRS
+    ? listOf(process.env.RAVEN_WAV_DIRS)
+    : card
+      ? [path.join(card, 'game', 'override-soa-backup'), path.join(card, 'sounds')]
+      : [];
+  // Creature animations were extracted as `<stem>_f<frame>.png` sets, split by CD folder.
+  // They are not BAMs, so they need their own index: 593 sets / 65,606 frames on the card the
+  // workbench was built for. The server groups them and hands the browser one set at a time.
+  const frames = process.env.RAVEN_FRAME_DIRS
+    ? listOf(process.env.RAVEN_FRAME_DIRS)
+    : card
+      ? ['creatures', 'creatures-cd3', 'creatures-cd4'].map((name) =>
+          path.join(card, 'icons', name),
+        )
+      : [];
+  // Spell files are the other editable resource on the card; the Card panel lists them so a
+  // visitor can open one without a file picker. They live beside the override BAMs.
+  const spls = process.env.RAVEN_SPL_DIRS
+    ? listOf(process.env.RAVEN_SPL_DIRS)
+    : card
+      ? [path.join(card, 'game', 'override')]
+      : [];
+  return { pack, icons, bams, wavs, frames, spls };
+}
+
+/** Point every scan, the asset jail and the signature at one card root's directories. */
+function assignRoots(card) {
+  const roots = rootsFor(card);
+  packDir = roots.pack;
+  iconDir = roots.icons;
+  bamDirs = roots.bams;
+  wavDirs = roots.wavs;
+  frameDirs = roots.frames;
+  splDirs = roots.spls;
+  /** Every directory the scans below read; a change in any of them invalidates the index. */
+  indexRoots = [
+    packDir,
+    path.join(packDir, 'icons'),
+    iconDir,
+    ...bamDirs,
+    ...wavDirs,
+    ...splDirs,
+    ...frameDirs,
+  ].filter((dir, at, all) => typeof dir === 'string' && all.indexOf(dir) === at);
+  /**
+   * Files whose replacement does not move a directory's mtime — a manifest rewritten in
+   * place, a record CSV copied over another. Watching only the directories would call that no
+   * change and keep reporting the old row count. Media files are deliberately not here: a
+   * rewritten BAM keeps its name and URL, so the listing stays servable and only its header
+   * facts can lag until the directory next moves. 237 `stat`s per request is not worth that.
+   */
+  watchedFiles = [
+    path.join(packDir, 'icons', 'manifest.csv'),
+    ...(iconDir ? [path.join(iconDir, 'manifest.csv')] : []),
+    ...PACK_ROLES.flatMap((role) => role.files.map((name) => path.join(packDir, name))),
+  ];
+  signaturePaths = [...indexRoots, ...watchedFiles];
+}
 
 const startedAt = new Date();
 let buildHash = null;
@@ -273,7 +326,11 @@ async function listDir(dir, extensions, mapper) {
   return entries;
 }
 
-const LIST_LIMIT = 5000;
+/** Rows one listing may carry; the counts still report the total and `truncated` says so. */
+const LIST_LIMIT = (() => {
+  const configured = Number(process.env.RAVEN_LIST_LIMIT);
+  return Number.isInteger(configured) && configured > 0 ? configured : 5000;
+})();
 
 /**
  * One index of everything the card holds, shared by /health, /api/library and /api/frames.
@@ -298,40 +355,45 @@ const LIST_LIMIT = 5000;
 let indexCache = null;
 let indexBuild = null;
 
-/** Every directory the scans below read; a change in any of them invalidates the index. */
-const INDEX_ROOTS = [
-  packDir,
-  path.join(packDir, 'icons'),
-  iconDir,
-  ...bamDirs,
-  ...wavDirs,
-  ...splDirs,
-  ...frameDirs,
-].filter((dir, at, all) => typeof dir === 'string' && all.indexOf(dir) === at);
-
-/**
- * Files whose replacement does not move a directory's mtime — a manifest rewritten in place,
- * a record CSV copied over another. Watching only the directories would call that no change
- * and keep reporting the old row count. Media files are deliberately not here: a rewritten
- * BAM keeps its name and URL, so the listing stays servable and only its header facts can lag
- * until the directory next moves. 237 `stat`s per request is not worth that.
- */
-const WATCHED_FILES = [
-  path.join(packDir, 'icons', 'manifest.csv'),
-  ...(iconDir ? [path.join(iconDir, 'manifest.csv')] : []),
-  ...PACK_ROLES.flatMap((role) => role.files.map((name) => path.join(packDir, name))),
-];
-
-const SIGNATURE_PATHS = [...INDEX_ROOTS, ...WATCHED_FILES];
+assignRoots(cardRoot);
 
 /**
  * A cheap stand-in for "is this the same card?". A directory's mtime moves when an entry is
  * added, removed or renamed, and an unmounted card has no stat at all; both are what a swap
  * or an unplug looks like. Reading the tree itself would cost the scan this exists to avoid.
  */
+/** How often a missing card is looked for again; FAT mtimes move in the same steps. */
+const CARD_PROBE_MS = 1000;
+let lastCardProbe = 0;
+
+/**
+ * Notice a card that mounts after this process started. The unit starts at boot, so the card
+ * can arrive after the first scan; with roots fixed at load time the fallback pack would
+ * answer until a restart. A present card costs one `stat`, a missing one is looked for at
+ * most once a second.
+ */
+async function refreshCardRoot() {
+  if (cardRoot) {
+    try {
+      if ((await stat(cardRoot)).isDirectory()) return false;
+    } catch {
+      // Unmounted: look for a card below.
+    }
+  }
+  if (Date.now() - lastCardProbe < CARD_PROBE_MS) return false;
+  lastCardProbe = Date.now();
+  const found = await findCardRoot();
+  if (!found || found === cardRoot) return false;
+  cardRoot = found;
+  assignRoots(cardRoot);
+  console.log(`[serve] card mounted at ${cardRoot}; indexing ${packDir}`);
+  return true;
+}
+
 async function rootsSignature() {
+  await refreshCardRoot();
   const parts = [];
-  for (const target of SIGNATURE_PATHS) {
+  for (const target of signaturePaths) {
     try {
       // Bigint, so the signature carries the nanosecond mtime rather than a rounded float.
       const info = await stat(target, { bigint: true });
@@ -344,7 +406,7 @@ async function rootsSignature() {
 }
 
 /** One pass over PACK_ROLES: the same answer feeds /health's state and /api/library's urls. */
-async function scanPack() {
+async function scanPack(iconManifest) {
   const missing = [];
   const files = {};
   for (const role of PACK_ROLES) {
@@ -363,15 +425,10 @@ async function scanPack() {
     if (found) files[role.role] = assetUrl(found);
     else missing.push(role.files.join(' or '));
   }
-  let icons = null;
-  const manifest = path.join(packDir, 'icons', 'manifest.csv');
-  try {
-    if ((await stat(manifest)).isFile()) icons = assetUrl(manifest);
-  } catch {
-    // No icon manifest is a pack without icons, not a missing pack.
-  }
-  if (icons) files.icons = icons;
-  const state = { present: missing.length === 0, missing, icons: Boolean(icons) };
+  // The manifest `scanIconManifest` counted, so the advertised icons and the count are one
+  // file. No manifest is a pack without icons, not a missing pack.
+  if (iconManifest) files.icons = assetUrl(iconManifest);
+  const state = { present: missing.length === 0, missing, icons: Boolean(iconManifest) };
   return { state, pack: state.present ? { label: path.basename(packDir), files } : null };
 }
 
@@ -405,16 +462,31 @@ async function scanLists() {
   return { bams, wavs, spls };
 }
 
-/** Manifest rows under the icon root: the icons the pack describes, not PNGs on disk. */
+/**
+ * The icon manifest `/api/library` hands Browse, and its row count. The pack's own copy wins,
+ * because that is the file the importer reads; a pack that ships none uses the card-wide
+ * `icons/manifest.csv`. One file is both advertised and counted, so `counts.icons`,
+ * `pack.files.icons` and the icons the browser loads cannot describe different manifests.
+ */
 async function scanIconManifest() {
-  if (!iconDir) return 0;
-  try {
-    const manifest = await readFile(path.join(iconDir, 'manifest.csv'), 'utf8');
-    const rows = manifest.trim();
-    return rows ? Math.max(0, rows.split(/\r?\n/).length - 1) : 0;
-  } catch {
-    return 0;
+  const candidates = [
+    path.join(packDir, 'icons', 'manifest.csv'),
+    iconDir ? path.join(iconDir, 'manifest.csv') : null,
+  ].filter(Boolean);
+  let firstEmpty = null;
+  for (const manifest of candidates) {
+    let text;
+    try {
+      text = await readFile(manifest, 'utf8');
+    } catch {
+      continue;
+    }
+    const rows = text.trim();
+    const count = rows ? Math.max(0, rows.split(/\r?\n/).length - 1) : 0;
+    if (count > 0) return { file: manifest, rows: count };
+    firstEmpty ??= { file: manifest, rows: 0 };
   }
+  return firstEmpty ?? { file: null, rows: 0 };
 }
 
 /**
@@ -455,10 +527,12 @@ async function buildIndex(signature) {
   // A root that appeared or vanished changes what /api/file may serve, so the jail is rebuilt
   // from the same directories the index was read from.
   await resolveAssetRoots();
-  const pack = await scanPack();
+  // Counted and advertised from one file: `counts.icons`, `pack.files.icons` and the rows the
+  // browser imports cannot disagree.
+  const icons = await scanIconManifest();
+  const pack = await scanPack(icons.file);
   const { bams, wavs, spls } = await scanLists();
   const frames = await scanFrames();
-  const icons = await scanIconManifest();
   return {
     signature,
     pack,
@@ -471,7 +545,7 @@ async function buildIndex(signature) {
       wavs: wavs.length,
       spls: spls.length,
       frames: frames.counts.frames,
-      icons,
+      icons: icons.rows,
     },
     available: Boolean(pack.pack) || bams.length + wavs.length + spls.length + frames.counts.sets > 0,
   };
@@ -550,6 +624,19 @@ function sendJson(req, res, status, body, headers = null) {
     'Cache-Control': 'no-store',
   });
   res.end(req.method === 'HEAD' ? undefined : text);
+}
+
+/**
+ * The one way an index failure leaves the API. A card that will not settle is "unknown, ask
+ * again" — 503 and a retry delay, the same answer `/health` gives in prose. Anything else is a
+ * real failure. Neither is allowed to look like an empty library.
+ */
+function sendIndexFailure(req, res, error) {
+  if (error instanceof UnstableLibraryError) {
+    sendJson(req, res, 503, { error: error.message, unstable: true }, { 'Retry-After': '1' });
+    return;
+  }
+  sendJson(req, res, 500, { error: error instanceof Error ? error.message : String(error) });
 }
 
 /** RFC 9110: gzip is acceptable only when its q-value is absent or greater than zero. */
@@ -640,9 +727,9 @@ async function health(req, res) {
     checked = error instanceof UnstableLibraryError ? 'unstable' : 'error';
     indexError = error instanceof Error ? error.message : String(error);
   }
-  const pack = index
-    ? index.pack.state
-    : { present: null, missing: [], icons: null };
+  // Unknown, not empty: an empty `missing` list next to `present: null` would read as "nothing
+  // is missing" when the truth is that the card could not be read.
+  const pack = index ? index.pack.state : { present: null, missing: null, icons: null };
   const summary = index
     ? {
         available: index.available,
@@ -773,13 +860,7 @@ const server = createServer(async (req, res) => {
         },
       });
     } catch (error) {
-      // A card being rewritten is "unknown, ask again", which every endpoint says the same way;
-      // anything else is a real failure. Neither is allowed to look like an empty library.
-      if (error instanceof UnstableLibraryError) {
-        sendJson(req, res, 503, { error: error.message, unstable: true }, { 'Retry-After': '1' });
-        return;
-      }
-      sendJson(req, res, 500, { error: error instanceof Error ? error.message : String(error) });
+      sendIndexFailure(req, res, error);
     }
     return;
   }
@@ -813,13 +894,7 @@ const server = createServer(async (req, res) => {
         truncated: { sets: sets.length < data.sets.length },
       });
     } catch (error) {
-      // A card being rewritten is "unknown, ask again", which every endpoint says the same way;
-      // anything else is a real failure. Neither is allowed to look like an empty library.
-      if (error instanceof UnstableLibraryError) {
-        sendJson(req, res, 503, { error: error.message, unstable: true }, { 'Retry-After': '1' });
-        return;
-      }
-      sendJson(req, res, 500, { error: error instanceof Error ? error.message : String(error) });
+      sendIndexFailure(req, res, error);
     }
     return;
   }

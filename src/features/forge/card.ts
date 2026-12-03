@@ -8,6 +8,8 @@
  * the Forge simply shows no Card button.
  */
 
+import { fetchRetryingUnknown } from '@/lib/unstableRetry';
+
 export type CardBam = {
   name: string;
   path: string;
@@ -91,7 +93,9 @@ async function mapLimit<T, R>(items: T[], limit: number, run: (item: T) => Promi
  */
 export async function fetchCardFrameSets(fetcher: Fetcher = fetch): Promise<CardFrameSet[] | null> {
   try {
-    const response = await fetcher('/api/frames', { headers: { accept: 'application/json' } });
+    const response = await fetchRetryingUnknown(fetcher, '/api/frames', {
+      headers: { accept: 'application/json' },
+    });
     if (!response.ok) return null;
     const body = (await response.json()) as { sets?: unknown };
     return asArray<CardFrameSet>(body?.sets).filter(
@@ -107,7 +111,7 @@ export async function fetchCardFrameFiles(
   set: CardFrameSet,
   fetcher: Fetcher = fetch,
 ): Promise<File[]> {
-  const response = await fetcher(`/api/frames?set=${encodeURIComponent(set.stem)}`);
+  const response = await fetchRetryingUnknown(fetcher, `/api/frames?set=${encodeURIComponent(set.stem)}`);
   if (!response.ok) {
     throw new Error(`the server answered ${response.status} for ${set.stem}`);
   }
@@ -135,7 +139,9 @@ export async function fetchCardFrameFiles(
 export async function fetchCardLibrary(fetcher: Fetcher = fetch): Promise<CardLibrary | null> {
   let response: Response;
   try {
-    response = await fetcher('/api/library', { headers: { accept: 'application/json' } });
+    response = await fetchRetryingUnknown(fetcher, '/api/library', {
+      headers: { accept: 'application/json' },
+    });
   } catch {
     return null;
   }

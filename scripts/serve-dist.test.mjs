@@ -213,6 +213,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
     // tests read keep their shape.
     let world;
     let worldServer;
+    let limitServer;
     let jsPath;
     let wasmPath;
 
@@ -262,14 +263,30 @@ if (!existsSync(path.join(dist, 'index.html'))) {
           RAVEN_CARD_DIR: cardTree.cardRoot,
           RAVEN_PACK_DIR: presentPack,
         });
-        worldServer = await startServer({
-          RAVEN_PACK_DIR: world.pack,
-          RAVEN_ICON_DIR: world.icons,
-          RAVEN_BAM_DIRS: world.bams,
-          RAVEN_WAV_DIRS: world.wavs,
-          RAVEN_FRAME_DIRS: world.frames,
-          RAVEN_SPL_DIRS: world.spls,
-        });
+                  worldServer = await startServer({
+            RAVEN_PACK_DIR: world.pack,
+            RAVEN_ICON_DIR: world.icons,
+            RAVEN_BAM_DIRS: world.bams,
+            RAVEN_WAV_DIRS: world.wavs,
+            RAVEN_FRAME_DIRS: world.frames,
+            RAVEN_SPL_DIRS: world.spls,
+          });
+          // More than one row per list, one row allowed: every list must say it was cut.
+          limitServer = await startServer({
+            RAVEN_PACK_DIR: world.pack,
+            RAVEN_ICON_DIR: world.icons,
+            RAVEN_BAM_DIRS: [world.bams, path.join(cardTree.cardRoot, 'game', 'override')].join(':'),
+            RAVEN_WAV_DIRS: [
+              world.wavs,
+              path.join(cardTree.cardRoot, 'game', 'override-soa-backup'),
+            ].join(':'),
+            RAVEN_SPL_DIRS: [world.spls, path.join(cardTree.cardRoot, 'game', 'override')].join(':'),
+            RAVEN_FRAME_DIRS: [
+              world.frames,
+              path.join(cardTree.cardRoot, 'icons', 'creatures-cd3'),
+            ].join(':'),
+            RAVEN_LIST_LIMIT: '1',
+          });
       } catch (error) {
         await Promise.all([
           stopServer(present.child),
@@ -277,6 +294,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
           stopServer(cardServer?.child),
           stopServer(cardRootServer?.child),
           stopServer(worldServer?.child),
+          stopServer(limitServer?.child),
         ]);
         throw error;
       }
@@ -289,6 +307,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         stopServer(cardServer?.child),
         stopServer(cardRootServer?.child),
         stopServer(worldServer?.child),
+        stopServer(limitServer?.child),
       ]);
       await Promise.all([
         presentPack ? rm(presentPack, { recursive: true, force: true }) : null,
@@ -348,6 +367,59 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.equal(data.counts.wavs, 1);
       assert.equal(data.counts.spls, 1);
       assert.equal(data.spls[0].name, 'fromcard.SPL');
+    });
+
+    test('a card that mounts after the service started is found without a restart', async () => {
+      const base = await mkdtemp(path.join(tmpdir(), 'raven-late-'));
+      const lateRoot = path.join(base, 'bg2');
+      const fallback = await makePack();
+      // The unit starts at boot, so the card may mount after the first scan.
+      const server = await startServer({ RAVEN_CARD_DIR: lateRoot, RAVEN_PACK_DIR: fallback });
+      try {
+        const before = JSON.parse((await request(server.port, '/api/library')).body.toString());
+        assert.notEqual(before.pack?.label, 'baldur-pack');
+
+        const pack = path.join(lateRoot, 'baldur-pack');
+        await mkdir(pack, { recursive: true });
+        for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+          await writeFile(path.join(pack, name), 'a,b\n1,2\n');
+        }
+        await mkdir(path.join(pack, 'icons'), { recursive: true });
+        await writeFile(path.join(pack, 'icons', 'manifest.csv'), 'file,png\nA.bam,a_f0.png\n');
+        const override = path.join(lateRoot, 'game', 'override');
+        await mkdir(override, { recursive: true });
+        await writeFile(path.join(override, 'late.BAM'), bamHeader(2, 1));
+
+        let after = null;
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          after = JSON.parse((await request(server.port, '/api/library')).body.toString());
+          if (after.pack?.label === 'baldur-pack') break;
+          await delay(100);
+        }
+        assert.equal(after.pack.label, 'baldur-pack');
+        assert.deepEqual(after.bams.map((bam) => bam.name), ['late.BAM']);
+        assert.equal(after.counts.icons, 1);
+        const health = JSON.parse((await request(server.port, '/health')).body.toString());
+        assert.equal(health.pack.present, true);
+        assert.equal(health.ready, true);
+      } finally {
+        await stopServer(server.child);
+        await rm(base, { recursive: true, force: true });
+        await rm(fallback, { recursive: true, force: true });
+      }
+    });
+
+    test('the icon count is the manifest the pack advertises', async () => {
+      const library = JSON.parse((await request(cardServer.port, '/api/library')).body.toString());
+      const manifest = await request(cardServer.port, library.pack.files.icons);
+      assert.equal(manifest.status, 200);
+      const rows = manifest.body.toString().trim().split(/\r?\n/).length - 1;
+      assert.equal(library.counts.icons, rows);
+      // The same file is what Browse imports, so the number cannot describe another manifest.
+      const advertised = new URL(library.pack.files.icons, 'http://card.invalid').searchParams.get(
+        'path',
+      );
+      assert.match(advertised ?? '', /icons[\\/]manifest\.csv$/);
     });
 
     test('the card frame sets are indexed with the richest copy and served in order', async () => {
@@ -463,7 +535,8 @@ if (!existsSync(path.join(dist, 'index.html'))) {
     });
 
     test('a manifest rewritten in place is re-read, not assumed unchanged', async () => {
-      const manifest = path.join(world.icons, 'manifest.csv');
+      // The pack's own manifest is the one /api/library advertises and counts.
+      const manifest = path.join(world.pack, 'icons', 'manifest.csv');
       const original = await readFile(manifest, 'utf8');
       const counts = async () =>
         JSON.parse((await request(worldServer.port, '/api/library')).body.toString()).counts;
@@ -486,6 +559,24 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       for (const list of ['bams', 'wavs', 'spls']) {
         assert.equal(data[list].length, data.counts[list], list);
       }
+    });
+
+    test('a listing longer than its cap says how much it left out', async () => {
+      const library = JSON.parse((await request(limitServer.port, '/api/library')).body.toString());
+      assert.deepEqual(library.truncated, { bams: true, wavs: true, spls: true });
+      for (const list of ['bams', 'wavs', 'spls']) {
+        assert.equal(library[list].length, 1, list);
+        assert.ok(library.counts[list] > library[list].length, list);
+      }
+      const frames = JSON.parse((await request(limitServer.port, '/api/frames')).body.toString());
+      assert.deepEqual(frames.truncated, { sets: true });
+      assert.equal(frames.sets.length, 1);
+      assert.ok(frames.counts.sets > frames.sets.length);
+      // The cap is on the index listing, not on the set a visitor opened.
+      const detail = JSON.parse(
+        (await request(limitServer.port, '/api/frames?set=ABATG1')).body.toString(),
+      );
+      assert.equal(detail.frames.length, 3);
     });
 
     test('a card that never settles is answered as unknown, never as an empty one', async () => {
@@ -527,6 +618,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         // All three say the same thing — unknown — instead of an invented empty card.
         assert.equal(frames.status, 503);
         assert.equal(health.pack.present, null);
+        assert.equal(health.pack.missing, null);
         assert.equal(health.pack.checked, 'unstable');
         assert.equal(health.library, null);
         assert.equal(health.ready, false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchCardFile, fetchCardLibrary, formatBytes } from '../card';
+import { fetchCardFile, fetchCardFrameSets, fetchCardLibrary, formatBytes } from '../card';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -36,6 +36,54 @@ describe('card library', () => {
     expect(await fetchCardLibrary(notFound)).toBeNull();
     expect(await fetchCardLibrary(offline)).toBeNull();
     expect(await fetchCardLibrary(disabled)).toBeNull();
+  });
+
+  it('retries once when the card is mid-rewrite instead of reporting no card', async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: 'unstable', unstable: true }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'retry-after': '0' },
+        });
+      }
+      return json({ available: true, bams: [], wavs: [] });
+    }) as unknown as typeof fetch;
+
+    const library = await fetchCardLibrary(fetcher);
+    expect(library).not.toBeNull();
+    expect(calls).toBe(2);
+  });
+
+  it('leaves a second 503 as "no card" rather than inventing one', async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: 'unstable', unstable: true }), {
+        status: 503,
+        headers: { 'content-type': 'application/json', 'retry-after': '0' },
+      });
+    }) as unknown as typeof fetch;
+
+    expect(await fetchCardLibrary(fetcher)).toBeNull();
+    expect(calls).toBe(2);
+  });
+
+  it('retries the frame index the same way', async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response('{}', { status: 503, headers: { 'retry-after': '0' } });
+      }
+      return json({ sets: [{ stem: 'ABATG1', frames: 3, dir: 'creatures' }] });
+    }) as unknown as typeof fetch;
+
+    expect(await fetchCardFrameSets(fetcher)).toEqual([
+      { stem: 'ABATG1', frames: 3, dir: 'creatures' },
+    ]);
+    expect(calls).toBe(2);
   });
 
   it('downloads one entry as a File the Forge can sniff', async () => {

@@ -77,6 +77,24 @@ describe('card library', () => {
     expect(await fetchCardLibrary()).toBeNull();
   });
 
+  it('retries a 503 that says the card is unreadable right now', async () => {
+    let calls = 0;
+    stubFetch(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: 'unstable', unstable: true }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'retry-after': '0' },
+        });
+      }
+      return new Response(JSON.stringify(library), { status: 200 });
+    });
+
+    const card = await fetchCardLibrary();
+    expect(card?.pack?.label).toBe('baldur-pack');
+    expect(calls).toBe(2);
+  });
+
   it('refuses a pack whose record file does not come back', async () => {
     stubFetch((url) => {
       if (url === '/api/library') return new Response(JSON.stringify(library), { status: 200 });

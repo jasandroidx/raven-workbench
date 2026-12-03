@@ -12,6 +12,8 @@
  * `vite preview`) every call resolves to null and Browse keeps its picker.
  */
 
+import { fetchRetryingUnknown } from '@/lib/unstableRetry';
+
 const LIBRARY_URL = '/api/library';
 
 export type CardRole = 'creature' | 'item' | 'spell' | 'animation' | 'icons';
@@ -71,7 +73,9 @@ function dirname(path: string): string {
 export async function fetchCardLibrary(fetchImpl: typeof fetch = fetch): Promise<CardLibrary | null> {
   let response: Response;
   try {
-    response = await fetchImpl(LIBRARY_URL, { headers: { accept: 'application/json' } });
+    response = await fetchRetryingUnknown(fetchImpl, LIBRARY_URL, {
+      headers: { accept: 'application/json' },
+    });
   } catch {
     return null;
   }
