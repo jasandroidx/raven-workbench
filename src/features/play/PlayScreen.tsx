@@ -12,10 +12,10 @@ import type { CatalogHandle } from '@/features/browse/useCatalog';
 import { displayName } from '@/features/browse/format';
 import {
   fetchCardFrameSets,
-  fetchCardLibrary,
   type CardFrameSet,
   type CardLibrary,
 } from '@/features/forge/card';
+import { getCardData } from '@/lib/cardCache';
 import { groupCreatureSets } from './facings';
 import { BamTab } from './BamTab';
 import { CreaturesTab } from './CreaturesTab';
@@ -49,10 +49,11 @@ export function PlayScreen({ summary, query }: Props) {
     let cancelled = false;
     void (async () => {
       try {
-        const [nextLibrary, nextSets] = await Promise.all([
-          fetchCardLibrary(),
-          fetchCardFrameSets(),
-        ]);
+        // Use shared cache so Browse and Play don't fetch independently
+        const cached = await getCardData();
+        const nextLibrary = cached.forge;
+        const nextSets = await fetchCardFrameSets();
+
         if (cancelled) return;
         if (!nextLibrary) {
           setStatus('unavailable');

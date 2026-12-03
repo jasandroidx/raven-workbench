@@ -1,0 +1,79 @@
+/**
+ * Shared cache for card library data.
+ *
+ * Both Browse and Play need the card library, but they were fetching it independently.
+ * This module provides a single cached fetch that both can use.
+ */
+
+import { fetchCardLibrary as fetchForgeCardLibrary } from '@/features/forge/card';
+import { fetchCardLibrary as fetchLibCardLibrary } from '@/lib/cardLibrary';
+import type { CardLibrary as ForgeCardLibrary } from '@/features/forge/card';
+import type { CardLibrary as LibCardLibrary } from '@/lib/cardLibrary';
+
+export type CachedCardData = {
+  forge: ForgeCardLibrary | null;
+  lib: LibCardLibrary | null;
+  fetchedAt: number;
+};
+
+let cache: CachedCardData | null = null;
+let fetchPromise: Promise<CachedCardData> | null = null;
+
+/**
+ * Fetch the card library data, using cache if available.
+ * Both the Forge card library (BAMs, WAVs, SPLs) and the lib card library (pack info)
+ * are fetched and cached together.
+ */
+export async function getCardData(): Promise<CachedCardData> {
+  if (cache) {
+    return cache;
+  }
+
+  if (fetchPromise) {
+    return fetchPromise;
+  }
+
+  fetchPromise = (async () => {
+    try {
+      const [forgeResult, libResult] = await Promise.all([
+        fetchForgeCardLibrary(),
+        fetchLibCardLibrary(),
+      ]);
+
+      cache = {
+        forge: forgeResult,
+        lib: libResult,
+        fetchedAt: Date.now(),
+      };
+
+      return cache;
+    } catch (error) {
+      // If fetch fails, return null cache but don't break the app
+      cache = {
+        forge: null,
+        lib: null,
+        fetchedAt: Date.now(),
+      };
+      return cache;
+    } finally {
+      // Don't clear fetchPromise so subsequent calls wait for the same fetch
+    }
+  })();
+
+  return fetchPromise;
+}
+
+/**
+ * Clear the cache. Useful when the pack changes or on error.
+ */
+export function clearCardCache(): void {
+  cache = null;
+  fetchPromise = null;
+}
+
+/**
+ * Check if card data is available in cache.
+ */
+export function hasCardData(): boolean {
+  return cache !== null && (cache.forge !== null || cache.lib !== null);
+}

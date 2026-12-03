@@ -18,7 +18,8 @@ import { PlayScreen } from '@/features/play/PlayScreen';
 import { ForgeScreen } from '@/features/forge/ForgeScreen';
 import { VoiceShelf } from '@/features/voices/VoiceShelf';
 import { fetchCardLibrary as fetchVoiceLibrary } from '@/features/forge/card';
-import { fetchCardLibrary, loadPackFromCard } from '@/lib/cardLibrary';
+import { loadPackFromCard } from '@/lib/cardLibrary';
+import { getCardData } from '@/lib/cardCache';
 import { SAMPLE_SOUNDS, SAMPLE_SPRITES } from '@/lib/samples';
 import { cn } from '@/lib/utils';
 import { COLUMNS } from './columns';
@@ -196,7 +197,9 @@ export function BrowseScreen() {
     if (autoCard.current) return;
     autoCard.current = true;
     void (async () => {
-      const card = await fetchCardLibrary();
+      // Use shared cache so Browse and Play don't fetch independently
+      const cached = await getCardData();
+      const card = cached.lib;
       if (!card?.pack || summaryRef.current) return;
       const pack = await loadPackFromCard(card);
       if (!pack) {
