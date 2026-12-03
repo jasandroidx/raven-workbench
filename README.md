@@ -163,8 +163,12 @@ a v1 animation, a v2/PVRZ one, an icon, a voice and a spell. A mounted card or a
 always takes precedence.
 
 Roots come from `RAVEN_CARD_DIR` (default: `/run/media/*/RAVENBENCH/bg2` when present),
-with `RAVEN_PACK_DIR`, `RAVEN_ICON_DIR`, `RAVEN_BAM_DIRS`, `RAVEN_WAV_DIRS` as overrides.
-With no card and no API the app falls back to the folder pickers exactly as before.
+with `RAVEN_PACK_DIR`, `RAVEN_ICON_DIR`, `RAVEN_BAM_DIRS`, `RAVEN_WAV_DIRS`,
+`RAVEN_FRAME_DIRS` and `RAVEN_SPL_DIRS` as overrides. `RAVEN_LIST_LIMIT` caps how many rows
+one listing carries — the counts still report the total and `truncated` says a list was cut
+(default 5000) — and `RAVEN_INDEX_DEADLINE_MS` is how long a scan may take before the APIs
+answer `503` unknown instead of waiting (default 5000). With no card and no API the app falls
+back to the folder pickers exactly as before.
 
 ### On the tailnet
 
