@@ -39,6 +39,8 @@ pnpm-debug.log*
 
 # Local BG2/IWD2 reference data — never committed
 data/
+# ...except the pipeline's slot→BAM crosswalk: identifiers transcribed from public docs, not game bytes.
+!tools/ravenpack/ravenpack/data/
 reference/
 screenshots/
 *.bif
@@ -55,3 +57,13 @@ screenshots/
 *.wed
 *.mos
 *.are
+
+# Generated Forge demo assets: procedural shapes and tones written by
+# tools/ravenpack/make_demo_assets.py, containing no game bytes. Kept so a fresh clone and
+# CI can open the Demo without a local extraction. These come after the *.bam/*.wav/*.spl
+# rules on purpose — a negation only wins when it is later in the file. Every extension the
+# generator writes needs its own line here; a missed one ships a Demo with a file missing.
+!public/demo/
+!public/demo/*.bam
+!public/demo/*.wav
+!public/demo/*.spl

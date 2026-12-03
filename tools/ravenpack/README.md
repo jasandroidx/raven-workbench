@@ -23,8 +23,65 @@ python3 -m ravenpack render /path/to/ANIM.BAM 0 out.png # one frame as RGBA PNG
 `inspect` only reads. `render` writes exactly the PNG path you give it.
 
 ```sh
-python3 -m pytest          # 50 tests, no game data needed
+python3 -m pytest          # 92 tests, no game data needed
 ```
+
+## Creature → BAM prefix
+
+Hops 1–3 of [`docs/CRE-ANIMATION-CHAIN.md`](../../docs/CRE-ANIMATION-CHAIN.md): read the CRE
+header's Animation ID at `0x0028`, join it through `ANIMATE.IDS`, then through a slot→BAM
+prefix crosswalk. The creature's resref is recorded on the result and is **never** used to look
+anything up.
+
+```sh
+python3 -m ravenpack resolve AATAQAH.CRE --ids /path/to/ANIMATE.IDS --resref AATAQAH
+# AATAQAH
+#   animation slot   0x3000 (12288)
+#   ANIMATE.IDS      ANKHEG
+#   BAM prefix       MAKH
+#   BAM naming       MAKH[sequence][direction].BAM — hop 4, per scheme
+```
+
+Exit `0` when the chain resolves, `1` when a link is missing (the reason is printed, e.g.
+`no slot→BAM prefix for 0x9999`), `2` on unreadable input. `--json` for machine output,
+`--verbose` to also print the table-level warnings.
+
+`ravenpack/data/anim_slots.csv` is the crosswalk: 520 slots from the
+[Infinity Animations chart](https://gwendolynefreddy.github.io/docs/spellholdstudios/infinityanimations/documentation/ia_animations_ref_chart.html),
+351 of them with a BAM prefix. The other 169 are rows the chart marks NO/MISS/UNKNOWN or
+leaves blank; they stay as entries with an empty prefix, so the resolver can say "known slot,
+no prefix" instead of "unknown slot".
+
+The table is generated, not typed, so its provenance can be checked:
+
+```sh
+python3 gen_anim_slots.py                     # refetch the chart and rewrite the CSV
+python3 gen_anim_slots.py --check             # exit 1 if the committed CSV has drifted
+python3 gen_anim_slots.py --chart saved.html  # same, from a saved copy (offline audit)
+```
+
+The CSV header records the chart URL and the SHA-256 of the exact bytes it was generated from.
+Two details the generator handles that a copy-paste transcription does not: 63 chart rows put
+`colspan` on the availability cells (without expanding it, those rows lose their slot), and a
+BAM cell can read `NO`/`MISS`/`UNKNOWN` — words that fit the 8-character resref shape and
+would otherwise be stored as prefixes.
+
+Checked against a real BG2+ToB install (2026-12-02): `ANKHEG01.CRE` → `0x3000` → `ANKHEG` →
+`MAKH`, and `MAKHG1` decodes to 85 frames / 32 cycles with an ankheg sprite. All 3,163 CREs
+resolve, but 93 of them (2.9%) land on a prefix with no shipped BAM, and only **281 of the 351
+prefixed rows name a family that install ships**: 39 name a prefix it lacks (`MBER_BL` where it
+has `MBERG1`) and 31 name slots its IDS does not list. The chart's `Name` column also disagrees
+with the IDS on 43 rows. Audit any install yourself:
+
+```sh
+python3 audit_install.py --game /path/to/bg2/game --creatures /path/to/bg2/extracted --list
+```
+
+Details in [`docs/CRE-ANIMATION-CHAIN.md` §7](../../docs/CRE-ANIMATION-CHAIN.md).
+
+Hop 4 is deliberately absent: `[prefix][sequence code]` depends on the animation scheme, and
+the published sources only enumerate the codes for the BG1 monster and IWD styles, so no
+filename is invented here.
 
 ## What is covered
 
@@ -41,8 +98,9 @@ python3 -m pytest          # 50 tests, no game data needed
   a named error instead of reading them as v1 and producing garbage.
 - **Trimming transparent margins, atlas packing, WebP, thumbnails.** Separate stages.
 - **PLT paperdolls, TIS/WED area art, VVC/PRO/VEF resolution.** Separate stages.
-- **Creature/spell → BAM mapping.** Not in the file; it needs the CRE animation ID → INI
-  scheme → BAM chain, which is a later lane task.
+- **Hop 4 of the creature chain, and the spell chain.** A creature's slot and BAM *prefix* now
+  resolve (see above), but `<prefix><sequence><direction>.BAM` depends on the animation scheme
+  and is not composed here. Spell SPL → PRO → VVC/VEF → BAM is untouched.
 - **Palette alpha.** Opaque pixels are written alpha 255. The IESDP says BGEE palette alpha
   only matters for UI art (and `00h` there means opaque), so it is not applied. The
   transparent index is the sole source of alpha 0.
@@ -89,7 +147,7 @@ Read-only, against a real file that happened to be on this machine
 
 ## Next steps for this lane
 
-1. CRE animation ID → animation INI scheme → BAM resref mapping (per the contract, never by
-   filename).
+1. Hop 4: compose BAM resrefs from a resolved prefix plus the sequence codes for the row's
+   scheme, starting with the BG2/IWD-style set once it is sourced rather than assumed.
 2. Spell chain: SPL → PRO → VVC/VEF → BAM, keeping travel and impact separate.
 3. Atlas page packing (2048 px WebP) + `art/animations.json`, then `--verify`.

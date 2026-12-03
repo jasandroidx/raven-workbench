@@ -1,4 +1,4 @@
-"""Read-only inspection and single-frame PNG export for BAM files."""
+"""Read-only BAM inspection, single-frame PNG export, and the creature→BAM resolver."""
 
 from __future__ import annotations
 
@@ -7,7 +7,11 @@ import json
 import sys
 from pathlib import Path
 
+from .anim import resolve_cre_file
 from .bam import Bam, BamError, decode_bam
+from .cre import CreError
+from .crosswalk import CrosswalkError, load_crosswalk
+from .ids import IdsError, load_animate_ids
 from .png import PngError, encode_png
 
 
@@ -31,7 +35,31 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument("frame", type=int, help="frame index")
     render.add_argument("out", help="PNG path to write")
 
+    resolve = sub.add_parser(
+        "resolve",
+        help="resolve a CRE's animation slot to its BAM prefix (ANIMATE.IDS + crosswalk)",
+    )
+    resolve.add_argument("path", help="path to a .cre file (read-only)")
+    resolve.add_argument("--ids", required=True, help="path to the game's ANIMATE.IDS")
+    resolve.add_argument(
+        "--crosswalk",
+        default=None,
+        help="slot,type,name,prefix CSV (default: the bundled data/anim_slots.csv)",
+    )
+    resolve.add_argument(
+        "--resref",
+        default=None,
+        help="the creature's resref: recorded in the output, never used for the lookup",
+    )
+    resolve.add_argument("--json", action="store_true", help="machine-readable output")
+    resolve.add_argument(
+        "--verbose", action="store_true", help="also print ANIMATE.IDS and crosswalk warnings"
+    )
+
     args = parser.parse_args(argv)
+
+    if args.command == "resolve":
+        return _resolve(args)
 
     try:
         data = Path(args.path).read_bytes()
@@ -73,6 +101,60 @@ def main(argv: list[str] | None = None) -> int:
         f"from frame {args.frame}"
     )
     return 0
+
+
+def _resolve(args) -> int:
+    """Print one creature's chain; exit 0 when it resolved, 1 when a link is missing."""
+    try:
+        ids = load_animate_ids(args.ids)
+        crosswalk = load_crosswalk(args.crosswalk)
+    except (IdsError, CrosswalkError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        resolved = resolve_cre_file(
+            args.path, ids=ids, crosswalk=crosswalk, resref=args.resref
+        )
+    except CreError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    if args.verbose:
+        for warning in ids.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+        for warning in crosswalk.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+    for warning in resolved.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "resref": resolved.resref,
+                    "slot": resolved.slot_hex,
+                    "slotValue": resolved.slot,
+                    "name": resolved.name,
+                    "animationType": resolved.animation_type,
+                    "prefix": resolved.prefix,
+                    "resolved": resolved.resolved,
+                    "reason": resolved.reason,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(resolved.resref or Path(args.path).name)
+        print(f"  animation slot   0x{resolved.slot:04X} ({resolved.slot})")
+        print(f"  ANIMATE.IDS      {resolved.name or '—'}")
+        print(f"  BAM prefix       {resolved.prefix or '—'}")
+        if resolved.reason:
+            print(f"  not resolved     {resolved.reason}")
+        else:
+            print(
+                f"  BAM naming       {resolved.prefix}[sequence][direction].BAM — hop 4, per scheme"
+            )
+    return 0 if resolved.resolved else 1
 
 
 def _print_report(bam: Bam, path: str, show_all: bool, limit: int) -> None:

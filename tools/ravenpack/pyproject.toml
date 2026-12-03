@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ravenpack"
-version = "0.1.0"
-description = "Clean-room Infinity Engine BAM v1 / BAMC decoder for the Raven Workbench pack pipeline"
+version = "0.2.0"
+description = "Raven Workbench pack pipeline: BAM v1/BAMC decoding and the creature->BAM resolver"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
@@ -18,6 +18,9 @@ ravenpack = "ravenpack.cli:main"
 
 [tool.setuptools]
 packages = ["ravenpack"]
+
+[tool.setuptools.package-data]
+ravenpack = ["data/*.csv"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
