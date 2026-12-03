@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "fetch": {
+      "type": "http",
+      "url": "https://fetch-mcp-server.onrender.com/mcp"
+    },
+    "markitdown": {
+      "command": "markitdown",
+      "args": ["--format", "markdown"]
+    },
+    "repomix": {
+      "command": "repomix",
+      "args": ["--format", "json"]
+    }
+  }
+}
