@@ -48,13 +48,9 @@ export async function getCardData(): Promise<CachedCardData> {
 
       return cache;
     } catch (error) {
-      // If fetch fails, return null cache but don't break the app
-      cache = {
-        forge: null,
-        lib: null,
-        fetchedAt: Date.now(),
-      };
-      return cache;
+      // On failure, don't cache partial/null results — clear cache so next call retries
+      cache = null;
+      throw error;
     } finally {
       // Don't clear fetchPromise so subsequent calls wait for the same fetch
     }
@@ -73,7 +69,8 @@ export function clearCardCache(): void {
 
 /**
  * Check if card data is available in cache.
+ * Requires both forge and lib to be non-null for valid cache.
  */
 export function hasCardData(): boolean {
-  return cache !== null && (cache.forge !== null || cache.lib !== null);
+  return cache !== null && cache.forge !== null && cache.lib !== null;
 }

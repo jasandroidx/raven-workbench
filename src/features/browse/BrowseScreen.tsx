@@ -197,19 +197,24 @@ export function BrowseScreen() {
     if (autoCard.current) return;
     autoCard.current = true;
     void (async () => {
-      // Use shared cache so Browse and Play don't fetch independently
-      const cached = await getCardData();
-      const card = cached.lib;
-      if (!card?.pack || summaryRef.current) return;
-      const pack = await loadPackFromCard(card);
-      if (!pack) {
-        setCardNote(`The card pack (${card.pack.label}) did not answer — choose a folder.`);
-        return;
+      try {
+        // Use shared cache so Browse and Play don't fetch independently
+        const cached = await getCardData();
+        const card = cached.lib;
+        if (!card?.pack || summaryRef.current) return;
+        const pack = await loadPackFromCard(card);
+        if (!pack) {
+          setCardNote(`The card pack (${card.pack.label}) did not answer — choose a folder.`);
+          return;
+        }
+        if (summaryRef.current) return;
+        setIconRoot(pack.iconRoot || null);
+        setCardNote(`${card.pack.label} · ${pack.files.length} record files read from this machine`);
+        await pickerRef.current.readPack(pack.files);
+      } catch (error) {
+        // Cache fetch failed — not critical, Browse can still use folder picker
+        console.debug('Card cache fetch failed:', error);
       }
-      if (summaryRef.current) return;
-      setIconRoot(pack.iconRoot || null);
-      setCardNote(`${card.pack.label} · ${pack.files.length} record files read from this machine`);
-      await pickerRef.current.readPack(pack.files);
     })();
   }, [setIconRoot]);
 
