@@ -82,6 +82,9 @@ bg2/
 - `src/features/forge/OpcodesDatabase.ts` — IESDP opcode reference data
 - `src/components/IESDPDocs.tsx` — IESDP documentation link component
 - `src/lib/export-utils.ts` — Export utility functions (PNG, SPL, CRE, BIF)
+- `src/mcp/server.ts` — Workbench MCP server, stdio (Task 15)
+- `src/mcp/tools.ts` — MCP tool definitions over the workbench data layer (Task 15)
+- `src/lib/export-packet.ts` — Export-to-LLM packet builder (Task 15)
 - `src/styles/tool-theme.ts` — Polished theme for tool components
 
 ### Modified Files
@@ -839,11 +842,97 @@ git commit -m "docs: update documentation for comprehensive tool upgrade"
 
 ---
 
+## Task 15: Workbench MCP Server + Export-to-LLM Endpoint
+
+**Depends on:** Task 5 (Unified Asset Viewer), Task 6 (Export Panel). Do after Tasks 5–6.
+
+**Goal:** Any agent/LLM can look at the workbench, pull reference assets from it, and receive the full asset as the starting point for making new original art for Jason's game — no clipboard, no starting from scratch.
+
+**Files:**
+- Create: `src/mcp/server.ts` — stdio MCP server (JSON-RPC 2024-11-05), spawned on demand by the agent
+- Create: `src/mcp/tools.ts` — tool definitions wrapping the same data layer the UI uses
+- Create: `src/lib/export-packet.ts` — export packet builder (asset + PNG frames + metadata + transform instruction)
+- Modify: `src/features/forge/ExportPanel.tsx` — add "Export to LLM" button
+- Modify: `scripts/serve-dist.mjs` — add `POST /api/export` and `GET /api/export/:id` on the existing workbench server (127.0.0.1:4173), no new server process
+- Test: `src/mcp/__tests__/server.test.ts`, `src/lib/__tests__/export-packet.test.ts`
+
+**Interfaces:**
+- Consumes: Asset data from viewers (BAM frames, SPL info, CRE stats, item icons, sounds)
+- Produces: MCP tools for any agent; export packets served over local HTTP
+
+MCP tools:
+- `wb_search_assets` — search creatures, items, spells, animations by name/type
+- `wb_get_creature` / `wb_get_item` / `wb_get_spell` — full metadata JSON for one asset
+- `wb_get_sprite` — PNG frame(s) for a creature/animation, by facing and frame range
+- `wb_get_sound` — WAV file path for a sound
+- `wb_export_packet` — build an export packet for an asset, return its id and endpoint URL
+
+Export packet (JSON):
+- `assetType`, `assetId`, `source`: "BG2 reference data, RAVENBENCH SD card"
+- `frames`: the actual sprite PNGs (base64 or file refs) — the real asset, not a description
+- `metadata`: stats, opcodes, sounds, palette
+- `transformInstruction`: "Use this as the starting point. Reimagine and redraw it as original art for an original game — change silhouette, palette, and details. Do not copy it verbatim."
+- `provenance`: reference only; transformed output must not go back into the BG2 pack
+
+Flow (fancy handoff, no clipboard):
+1. Browse → select asset in the viewer → "Export to LLM" in the Export Panel
+2. Workbench builds the packet, stores it locally, shows its id and endpoint URL (`http://127.0.0.1:4173/api/export/<id>`)
+3. The agent fetches the packet from the endpoint, then transforms it with the ArtCraft bridge and/or Pixelbolt into a new original sprite
+4. New art is saved to the game project folder — never back into `baldur-pack/` or `game/override/`
+
+**Rules:**
+- No new paid services; the only new dependency is the official MCP TypeScript SDK (MIT, free)
+- No new always-on process: the MCP server is stdio, spawned on demand; the export endpoint rides on the existing workbench server
+- Must run on BoydsComp (3.1 GB RAM) — keep the server light, no extra daemon
+
+- [ ] **Step 1: Write tests for the export packet**
+
+```typescript
+import { buildExportPacket } from '../../src/lib/export-packet';
+
+test('export packet contains the real asset', () => {
+  const packet = buildExportPacket({ assetType: 'creature', assetId: 'MDR2', frames: [testPng] });
+  expect(packet.frames.length).toBeGreaterThan(0);
+  expect(packet.metadata).toBeDefined();
+  expect(packet.transformInstruction).toMatch(/original/);
+  expect(JSON.parse(JSON.stringify(packet))).toBeDefined();
+});
+```
+
+- [ ] **Step 2: Implement export packet builder**
+
+`buildExportPacket` in `src/lib/export-packet.ts` — asset + PNG frames + metadata + transform instruction + provenance.
+
+- [ ] **Step 3: Add export endpoints to serve-dist.mjs**
+
+`POST /api/export` (build + store a packet, return id and URL), `GET /api/export/:id` (serve the stored packet). Local only, on the existing server.
+
+- [ ] **Step 4: Add "Export to LLM" button to ExportPanel**
+
+Button builds the packet via the endpoint and shows the packet id and endpoint URL. No clipboard involved.
+
+- [ ] **Step 5: Implement MCP server**
+
+`src/mcp/server.ts` + `src/mcp/tools.ts` — stdio server over the same data layer the UI uses. Tools: `wb_search_assets`, `wb_get_creature`, `wb_get_item`, `wb_get_spell`, `wb_get_sprite`, `wb_get_sound`, `wb_export_packet`.
+
+- [ ] **Step 6: Round-trip test**
+
+Export from the UI, fetch the packet over HTTP from the endpoint, confirm the PNGs decode and the metadata is complete.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/mcp/ src/lib/export-packet.ts src/features/forge/ExportPanel.tsx scripts/serve-dist.mjs
+git commit -m "feat: add workbench MCP server and export-to-LLM endpoint"
+```
+
+---
+
 ## Execution Handoff
 
 **Plan complete and saved to `docs/superpowers/plans/2026-12-03-comprehensive-tool-upgrade.md`. Please review the plan. Does it capture what you want?**
 
-This plan covers 14 tasks that build on each other, starting with the foundational format parsers (Tasks 1-4), then the UI components (Tasks 5-11), then polish and verification (Tasks 12-14). The tasks are sequenced so each produces testable, working software that the next task builds upon.
+This plan covers 15 tasks that build on each other, starting with the foundational format parsers (Tasks 1-4), then the UI components (Tasks 5-11), then polish and verification (Tasks 12-14), plus the MCP server and Export-to-LLM endpoint (Task 15, builds on Tasks 5-6). The tasks are sequenced so each produces testable, working software that the next task builds upon.
 
 **Recommended approach:** Subagent-driven development, because the tasks have tight interface dependencies (the parsers feed the viewers which feed the editors which feed the export tools), and a shipped mistake in the format parsing would corrupt every downstream feature. Each task can be verified independently with its tests before moving to the next.
 
