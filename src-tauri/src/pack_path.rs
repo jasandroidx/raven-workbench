@@ -138,10 +138,8 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let dir = std::env::temp_dir().join(format!(
-                "ravenpack-{name}-{}-{stamp}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("ravenpack-{name}-{}-{stamp}", std::process::id()));
             fs::create_dir_all(dir.join("icons/items")).unwrap();
             fs::create_dir_all(dir.join("atlases")).unwrap();
             fs::write(dir.join("icons/items/TEST01.png"), b"png-bytes").unwrap();
@@ -197,7 +195,10 @@ mod tests {
     #[test]
     fn rejects_absolute_refs() {
         let fixture = Fixture::new("absolute");
-        assert_eq!(resolve(fixture.root(), "/etc/passwd"), Err(RefError::Absolute));
+        assert_eq!(
+            resolve(fixture.root(), "/etc/passwd"),
+            Err(RefError::Absolute)
+        );
     }
 
     #[test]

@@ -73,10 +73,7 @@ pub const ROLES: [(&str, &[&str]); 4] = [
             "effects",
         ],
     ),
-    (
-        "animation",
-        &["resref", "source_file", "frames", "cycles"],
-    ),
+    ("animation", &["resref", "source_file", "frames", "cycles"]),
 ];
 
 pub fn validate(root: &Path) -> PackValidation {
@@ -105,7 +102,10 @@ pub fn validate(root: &Path) -> PackValidation {
             let Some(cells) = header_cells(path) else {
                 continue;
             };
-            if required.iter().all(|column| cells.iter().any(|cell| cell == column)) {
+            if required
+                .iter()
+                .all(|column| cells.iter().any(|cell| cell == column))
+            {
                 matches.push((path.clone(), cells.len()));
             }
         }
@@ -269,7 +269,11 @@ mod tests {
             "file,name,type,school,level,cast_time,range,effects",
         );
         write(dir, "d.csv", "resref,source_file,frames,cycles");
-        write(dir, "icons/manifest.csv", "png,resref,kind,source,name,frames,size");
+        write(
+            dir,
+            "icons/manifest.csv",
+            "png,resref,kind,source,name,frames,size",
+        );
     }
 
     #[test]
