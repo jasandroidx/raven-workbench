@@ -10,6 +10,16 @@ import { parseCre, type CreFile } from '@/formats/cre';
 import { parseBif } from '@/formats/bif';
 
 /**
+ * Sanitize filename to prevent path traversal
+ */
+function sanitizeFilename(name: string): string {
+  // Remove any path components and keep only safe characters
+  const basename = name.replace(/^.*[/\\]/, '');
+  // Allow alphanumeric, hyphens, underscores, and dots (but not as first char)
+  return basename.replace(/[^a-zA-Z0-9_.-]/g, '_').replace(/^[.-]/, '').slice(0, 100);
+}
+
+/**
  * Export a canvas to PNG blob
  */
 export async function exportPng(canvas: HTMLCanvasElement | null): Promise<Blob | null> {
@@ -197,7 +207,7 @@ export async function exportAsset(
       }
       const blob = await exportPng(data as HTMLCanvasElement);
       if (blob) {
-        const name = filename.endsWith('.png') ? filename : `${filename}.png`;
+        const name = sanitizeFilename(filename.endsWith('.png') ? filename : `${filename}.png`);
         const renamedBlob = new Blob([blob], { type: 'image/png' });
         Object.defineProperty(renamedBlob, 'name', { value: name });
         blobs.push(renamedBlob);
@@ -221,7 +231,7 @@ export async function exportAsset(
           canvas.toBlob((b) => resolve(b), 'image/png');
         });
         if (blob) {
-          const name = `${filename}_${String(i + startIndex).padStart(digits, '0')}.png`;
+          const name = sanitizeFilename(`${filename}_${String(i + startIndex).padStart(digits, '0')}.png`);
           const renamedBlob = new Blob([blob], { type: 'image/png' });
           Object.defineProperty(renamedBlob, 'name', { value: name });
           blobs.push(renamedBlob);
@@ -241,7 +251,7 @@ export async function exportAsset(
 
       const exported = exportCre(cre);
       const blob = new Blob([exported.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-      const name = filename.endsWith('.cre') ? filename : `${filename}.cre`;
+      const name = sanitizeFilename(filename.endsWith('.cre') ? filename : `${filename}.cre`);
       const renamedBlob = new Blob([blob], { type: 'application/octet-stream' });
       Object.defineProperty(renamedBlob, 'name', { value: name });
       blobs.push(renamedBlob);
@@ -271,7 +281,7 @@ export async function exportAsset(
 
       const archive = createBifArchive(bifResources);
       const blob = new Blob([archive.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-      const name = filename.endsWith('.bif') ? filename : `${filename}.bif`;
+      const name = sanitizeFilename(filename.endsWith('.bif') ? filename : `${filename}.bif`);
       const renamedBlob = new Blob([blob], { type: 'application/octet-stream' });
       Object.defineProperty(renamedBlob, 'name', { value: name });
       blobs.push(renamedBlob);
