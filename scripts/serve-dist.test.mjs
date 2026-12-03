@@ -70,6 +70,8 @@ async function startServer(env) {
       RAVEN_ICON_DIR: '',
       RAVEN_BAM_DIRS: '',
       RAVEN_WAV_DIRS: '',
+      RAVEN_FRAME_DIRS: '',
+      RAVEN_SPL_DIRS: '',
       ...env,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -207,6 +209,10 @@ if (!existsSync(path.join(dist, 'index.html'))) {
     let cardServer;
     let cardTree;
     let cardRootServer;
+    // A card of its own, mutated by the "the card changed" tests so the fixtures the other
+    // tests read keep their shape.
+    let world;
+    let worldServer;
     let jsPath;
     let wasmPath;
 
@@ -222,6 +228,23 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       emptyPack = await mkdtemp(path.join(tmpdir(), 'raven-empty-'));
       card = await makeCard();
       cardTree = await makeCardTree();
+      world = await makeCard();
+      // Frames and spells in folders of their own, outside the icon root: the server must both
+      // index them and be allowed to serve them, or /api/library advertises 403s.
+      world.frames = path.join(world.base, 'frames-outside');
+      await mkdir(world.frames, { recursive: true });
+      for (const index of [0, 1, 2]) {
+        await writeFile(
+          path.join(world.frames, `ABATG1E_f${index}.png`),
+          Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+        );
+      }
+      world.spls = path.join(world.base, 'spls-outside');
+      await mkdir(world.spls, { recursive: true });
+      await writeFile(
+        path.join(world.spls, 'zzz.spl'),
+        Buffer.concat([Buffer.from('SPL V1  '), Buffer.alloc(106)]),
+      );
 
       present = await startServer({ RAVEN_PACK_DIR: presentPack });
       try {
@@ -231,6 +254,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
           RAVEN_ICON_DIR: card.icons,
           RAVEN_BAM_DIRS: card.bams,
           RAVEN_WAV_DIRS: card.wavs,
+          RAVEN_FRAME_DIRS: path.join(card.icons, 'creatures'),
         });
         // A mounted card, with a different fallback pack configured on purpose: the card's
         // own baldur-pack and game folders must win.
@@ -238,8 +262,22 @@ if (!existsSync(path.join(dist, 'index.html'))) {
           RAVEN_CARD_DIR: cardTree.cardRoot,
           RAVEN_PACK_DIR: presentPack,
         });
+        worldServer = await startServer({
+          RAVEN_PACK_DIR: world.pack,
+          RAVEN_ICON_DIR: world.icons,
+          RAVEN_BAM_DIRS: world.bams,
+          RAVEN_WAV_DIRS: world.wavs,
+          RAVEN_FRAME_DIRS: world.frames,
+          RAVEN_SPL_DIRS: world.spls,
+        });
       } catch (error) {
-        await Promise.all([stopServer(present.child), stopServer(missing?.child)]);
+        await Promise.all([
+          stopServer(present.child),
+          stopServer(missing?.child),
+          stopServer(cardServer?.child),
+          stopServer(cardRootServer?.child),
+          stopServer(worldServer?.child),
+        ]);
         throw error;
       }
     });
@@ -250,12 +288,14 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         stopServer(missing?.child),
         stopServer(cardServer?.child),
         stopServer(cardRootServer?.child),
+        stopServer(worldServer?.child),
       ]);
       await Promise.all([
         presentPack ? rm(presentPack, { recursive: true, force: true }) : null,
         emptyPack ? rm(emptyPack, { recursive: true, force: true }) : null,
         card ? rm(card.base, { recursive: true, force: true }) : null,
         cardTree ? rm(cardTree.base, { recursive: true, force: true }) : null,
+        world ? rm(world.base, { recursive: true, force: true }) : null,
       ]);
     });
 
@@ -326,6 +366,183 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.deepEqual(detail.frames.map((frame) => frame.index), [0, 1, 2]);
       assert.ok(detail.frames.every((frame) => /ABATG1_f\d\.png/.test(frame.name)));
       assert.equal((await request(cardRootServer.port, '/api/frames?set=NOPE')).status, 404);
+
+      // The same number under the same name in the other answer, not a recursive PNG count.
+      const library = JSON.parse(
+        (await request(cardRootServer.port, '/api/library')).body.toString(),
+      );
+      assert.equal(library.counts.frames, data.counts.frames);
+    });
+
+    test('the three endpoints describe one card, and every url it advertises answers', async () => {
+      const library = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      const frames = JSON.parse((await request(worldServer.port, '/api/frames')).body.toString());
+      const health = JSON.parse((await request(worldServer.port, '/health')).body.toString());
+
+      // One meaning for frames, in every answer that reports one.
+      assert.equal(library.counts.frames, frames.counts.frames);
+      assert.equal(health.library.frames, frames.counts.frames);
+      assert.equal(health.library.bams, library.counts.bams);
+      assert.equal(health.pack.present, true);
+      assert.equal(library.pack.label, 'baldur-pack');
+
+      // What is advertised must be servable: the pack CSV, a BAM, a wav, a whole frame set.
+      const advertised = [
+        library.pack.files.creature,
+        library.bams.find((entry) => entry.name === 'real.BAM').url,
+        library.wavs.find((entry) => entry.name === 'cue.wav').url,
+        // Roots configured on their own, not merely folders inside an icon root.
+        library.spls[0].url,
+      ];
+      const set = frames.sets.find((entry) => entry.stem === 'ABATG1E');
+      const detail = JSON.parse(
+        (await request(worldServer.port, `/api/frames?set=${set.stem}`)).body.toString(),
+      );
+      advertised.push(...detail.frames.map((frame) => frame.url));
+      for (const url of advertised) {
+        assert.equal((await request(worldServer.port, url)).status, 200, url);
+      }
+    });
+
+    test('a file removed from the card leaves every answer at once, with no restart', async () => {
+      const before = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      const gone = before.bams.find((entry) => entry.name === 'real.BAM');
+      assert.ok(gone, 'fixture holds real.BAM');
+      await rm(path.join(world.bams, 'real.BAM'));
+
+      const library = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      const health = JSON.parse((await request(worldServer.port, '/health')).body.toString());
+      assert.equal(library.counts.bams, before.counts.bams - 1);
+      assert.equal(library.bams.some((entry) => entry.name === 'real.BAM'), false);
+      assert.equal(health.library.bams, library.counts.bams);
+      // The url the previous answer advertised is not kept alive by a cached listing.
+      assert.equal((await request(worldServer.port, gone.url)).status, 404);
+
+      await writeFile(path.join(world.bams, 'real.BAM'), bamHeader(3, 1));
+      const restored = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      assert.equal(restored.counts.bams, before.counts.bams);
+      assert.equal((await request(worldServer.port, gone.url)).status, 200);
+    });
+
+    test('losing the pack degrades health and empties the library together', async () => {
+      const csv = path.join(world.pack, 'manifest-cd2.csv');
+      const original = await readFile(csv);
+      await rm(csv);
+
+      const health = JSON.parse((await request(worldServer.port, '/health')).body.toString());
+      const library = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      // The pair that used to disagree: health said "no pack" while the library offered one.
+      assert.equal(health.pack.present, false);
+      assert.equal(health.status, 'degraded');
+      assert.equal(health.ready, false);
+      assert.equal(library.pack, null);
+      assert.ok(health.pack.missing.some((entry) => /manifest-cd2/.test(entry)));
+
+      await writeFile(csv, original);
+      const again = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      const back = JSON.parse((await request(worldServer.port, '/health')).body.toString());
+      assert.equal(again.pack.label, 'baldur-pack');
+      assert.equal(back.pack.present, true);
+      assert.equal(back.ready, true);
+    });
+
+    test('a frame set added to the card moves both counts together', async () => {
+      const framesDir = world.frames;
+      const before = JSON.parse((await request(worldServer.port, '/api/frames')).body.toString());
+
+      await writeFile(path.join(framesDir, 'ZZNEWG1_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const frames = JSON.parse((await request(worldServer.port, '/api/frames')).body.toString());
+      const library = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      assert.equal(frames.counts.sets, before.counts.sets + 1);
+      assert.equal(frames.counts.frames, before.counts.frames + 1);
+      assert.equal(library.counts.frames, frames.counts.frames);
+
+      await rm(path.join(framesDir, 'ZZNEWG1_f0.png'));
+      const after = JSON.parse((await request(worldServer.port, '/api/frames')).body.toString());
+      assert.deepEqual(after.counts, before.counts);
+    });
+
+    test('a manifest rewritten in place is re-read, not assumed unchanged', async () => {
+      const manifest = path.join(world.icons, 'manifest.csv');
+      const original = await readFile(manifest, 'utf8');
+      const counts = async () =>
+        JSON.parse((await request(worldServer.port, '/api/library')).body.toString()).counts;
+      const before = await counts();
+
+      // Writing a file leaves its directory's mtime alone, so a signature of directories only
+      // would call this no change and keep reporting the old row count.
+      await writeFile(manifest, 'file,png\nA.bam,a_f0.png\nB.bam,b_f0.png\n');
+      const after = await counts();
+      assert.equal(after.icons, before.icons + 1);
+      assert.equal((await counts()).frames, before.frames);
+
+      await writeFile(manifest, original);
+      assert.equal((await counts()).icons, before.icons);
+    });
+
+    test('a count larger than its list says it was truncated', async () => {
+      const data = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
+      assert.deepEqual(data.truncated, { bams: false, wavs: false, spls: false });
+      for (const list of ['bams', 'wavs', 'spls']) {
+        assert.equal(data[list].length, data.counts[list], list);
+      }
+    });
+
+    test('a card that never settles is answered as unknown, never as an empty one', async () => {
+      const churnDir = path.join(world.base, 'churn-frames');
+      await mkdir(churnDir, { recursive: true });
+      const frame = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+      // Enough entries that one scan lasts long enough for a write to land inside it.
+      for (let start = 0; start < 20000; start += 500) {
+        await Promise.all(
+          Array.from({ length: 500 }, (_, offset) =>
+            writeFile(path.join(churnDir, `C${start + offset}_f0.png`), frame),
+          ),
+        );
+      }
+      const churn = await startServer({
+        RAVEN_PACK_DIR: world.pack,
+        RAVEN_FRAME_DIRS: churnDir,
+      });
+      let churning = true;
+      const writer = (async () => {
+        for (let index = 0; churning; index += 1) {
+          await writeFile(path.join(churnDir, `T${index}_f0.png`), frame);
+          await delay(1);
+        }
+      })();
+      try {
+        let library = null;
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          library = await request(churn.port, '/api/library');
+          if (library.status === 503) break;
+          await delay(10);
+        }
+        assert.equal(library.status, 503, 'a card rewritten under every scan is not a 200');
+        assert.equal(JSON.parse(library.body.toString()).unstable, true);
+        assert.equal(library.headers['retry-after'], '1');
+
+        const frames = await request(churn.port, '/api/frames');
+        const health = JSON.parse((await request(churn.port, '/health')).body.toString());
+        // All three say the same thing — unknown — instead of an invented empty card.
+        assert.equal(frames.status, 503);
+        assert.equal(health.pack.present, null);
+        assert.equal(health.pack.checked, 'unstable');
+        assert.equal(health.library, null);
+        assert.equal(health.ready, false);
+        assert.equal(health.status, 'degraded');
+
+        churning = false;
+        await writer;
+        const settled = await request(churn.port, '/api/library');
+        assert.equal(settled.status, 200);
+        assert.equal(JSON.parse(settled.body.toString()).pack.label, 'baldur-pack');
+      } finally {
+        churning = false;
+        await writer.catch(() => {});
+        await stopServer(churn.child);
+        await rm(churnDir, { recursive: true, force: true });
+      }
     });
 
     test('the generated sample library is served as static files', async () => {

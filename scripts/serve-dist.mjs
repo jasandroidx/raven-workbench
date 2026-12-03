@@ -11,6 +11,9 @@
  * frames, BAM animations and voice clips on the machine — so the published build opens
  * real content instead of asking for a folder pick. Those bytes come from configured
  * roots only, resolved through realpath, and are never listed by directory.
+ *
+ * `/health`, `/api/library` and `/api/frames` all answer from one index, rebuilt whenever the
+ * directories it was read from change, so no pair of them can describe different cards.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -185,7 +188,11 @@ async function loadBuild() {
 }
 
 async function resolveAssetRoots() {
-  const candidates = [packDir, iconDir, ...bamDirs, ...wavDirs].filter(Boolean);
+  // Every directory the index can advertise, not just the ones it lists files from: a SPL or
+  // frame root configured on its own must be servable, or the listing points at 403s.
+  const candidates = [packDir, iconDir, ...bamDirs, ...wavDirs, ...splDirs, ...frameDirs].filter(
+    Boolean,
+  );
   const resolved = [];
   for (const candidate of candidates) {
     try {
@@ -266,48 +273,109 @@ async function listDir(dir, extensions, mapper) {
   return entries;
 }
 
-/** Count PNG frames and icons once; a card walk is not repeated for every request. */
-let iconCounts = null;
-async function countIcons() {
-  if (iconCounts) return iconCounts;
-  const counts = { frames: 0, icons: 0 };
-  if (!iconDir) return counts;
-  const stack = [iconDir];
-  let walked = 0;
-  while (stack.length > 0 && walked < 100_000) {
-    const dir = stack.pop();
-    let names;
+const LIST_LIMIT = 5000;
+
+/**
+ * One index of everything the card holds, shared by /health, /api/library and /api/frames.
+ *
+ * These three kept separate caches: the pack was re-checked on every /health, while the
+ * library and the frame sets were indexed once and never looked at again. A card that went
+ * away underneath them left the server advertising a complete pack over files that answered
+ * 404, and nothing short of a restart brought the two back together.
+ *
+ * So there is one index and one signature. Every API request fingerprints the directories and
+ * the few files the index was read from; if one is gone, new, or has a different mtime, the
+ * index is rebuilt before it answers, and all three endpoints read that same object. A build
+ * is used only if the world still matches after it finishes, so a card pulled mid-scan costs
+ * a second pass instead of an answer full of files that have just vanished. Only a change
+ * costs a scan — a steady state costs a `stat` per path.
+ *
+ * The frame count has one meaning: frames inside the `<stem>_f<frame>.png` sets that
+ * /api/frames serves. The recursive PNG count it replaces (every plate under `icons/`, capped
+ * at 100,000 entries) was a different number under the same name, and it silently
+ * under-reported on a large extraction.
+ */
+let indexCache = null;
+let indexBuild = null;
+
+/** Every directory the scans below read; a change in any of them invalidates the index. */
+const INDEX_ROOTS = [
+  packDir,
+  path.join(packDir, 'icons'),
+  iconDir,
+  ...bamDirs,
+  ...wavDirs,
+  ...splDirs,
+  ...frameDirs,
+].filter((dir, at, all) => typeof dir === 'string' && all.indexOf(dir) === at);
+
+/**
+ * Files whose replacement does not move a directory's mtime — a manifest rewritten in place,
+ * a record CSV copied over another. Watching only the directories would call that no change
+ * and keep reporting the old row count. Media files are deliberately not here: a rewritten
+ * BAM keeps its name and URL, so the listing stays servable and only its header facts can lag
+ * until the directory next moves. 237 `stat`s per request is not worth that.
+ */
+const WATCHED_FILES = [
+  path.join(packDir, 'icons', 'manifest.csv'),
+  ...(iconDir ? [path.join(iconDir, 'manifest.csv')] : []),
+  ...PACK_ROLES.flatMap((role) => role.files.map((name) => path.join(packDir, name))),
+];
+
+const SIGNATURE_PATHS = [...INDEX_ROOTS, ...WATCHED_FILES];
+
+/**
+ * A cheap stand-in for "is this the same card?". A directory's mtime moves when an entry is
+ * added, removed or renamed, and an unmounted card has no stat at all; both are what a swap
+ * or an unplug looks like. Reading the tree itself would cost the scan this exists to avoid.
+ */
+async function rootsSignature() {
+  const parts = [];
+  for (const target of SIGNATURE_PATHS) {
     try {
-      names = await readdir(dir, { withFileTypes: true });
+      // Bigint, so the signature carries the nanosecond mtime rather than a rounded float.
+      const info = await stat(target, { bigint: true });
+      parts.push(`${target}\t${info.dev}\t${info.ino}\t${info.size}\t${info.mtimeNs}`);
     } catch {
-      continue;
-    }
-    for (const entry of names) {
-      if (entry.isDirectory()) {
-        stack.push(path.join(dir, entry.name));
-        continue;
-      }
-      walked += 1;
-      if (entry.name.toLowerCase().endsWith('.png')) counts.frames += 1;
+      parts.push(`${target}\tabsent`);
     }
   }
-  try {
-    const manifest = await readFile(path.join(iconDir, 'manifest.csv'), 'utf8');
-    counts.icons = Math.max(0, manifest.trim().split(/\r?\n/).length - 1);
-  } catch {
-    counts.icons = 0;
-  }
-  iconCounts = counts;
-  return counts;
+  return parts.join('\n');
 }
 
-const LIST_LIMIT = 5000;
-// The card is resolved once at startup, so the index it produces cannot change without a
-// restart either. Scanning once removes the multi-second stall every TTL hit used to cause.
-let libraryCache = { value: null };
-let libraryScan = null;
+/** One pass over PACK_ROLES: the same answer feeds /health's state and /api/library's urls. */
+async function scanPack() {
+  const missing = [];
+  const files = {};
+  for (const role of PACK_ROLES) {
+    let found = null;
+    for (const name of role.files) {
+      const file = path.join(packDir, name);
+      try {
+        if ((await stat(file)).isFile()) {
+          found = file;
+          break;
+        }
+      } catch {
+        // Try the next accepted name for this role.
+      }
+    }
+    if (found) files[role.role] = assetUrl(found);
+    else missing.push(role.files.join(' or '));
+  }
+  let icons = null;
+  const manifest = path.join(packDir, 'icons', 'manifest.csv');
+  try {
+    if ((await stat(manifest)).isFile()) icons = assetUrl(manifest);
+  } catch {
+    // No icon manifest is a pack without icons, not a missing pack.
+  }
+  if (icons) files.icons = icons;
+  const state = { present: missing.length === 0, missing, icons: Boolean(icons) };
+  return { state, pack: state.present ? { label: path.basename(packDir), files } : null };
+}
 
-async function scanLibrary() {
+async function scanLists() {
   const bams = [];
   const wavs = [];
   const spls = [];
@@ -327,137 +395,130 @@ async function scanLibrary() {
     );
   }
   for (const dir of splDirs) {
-    spls.push(...(await listDir(dir, new Set(['.spl']), async (file, info) => ({ bytes: info.size }))));
+    spls.push(
+      ...(await listDir(dir, new Set(['.spl']), async (file, info) => ({ bytes: info.size }))),
+    );
   }
-  const pack = await packUrls();
-  const iconCounts = await countIcons();
   bams.sort((a, b) => a.name.localeCompare(b.name));
   wavs.sort((a, b) => a.name.localeCompare(b.name));
   spls.sort((a, b) => a.name.localeCompare(b.name));
-  return {
-    available: Boolean(pack) || bams.length > 0 || wavs.length > 0 || spls.length > 0,
-    pack,
-    bams,
-    wavs,
-    spls,
-    counts: {
-      bams: bams.length,
-      wavs: wavs.length,
-      spls: spls.length,
-      frames: iconCounts.frames,
-      icons: iconCounts.icons,
-    },
-  };
+  return { bams, wavs, spls };
 }
 
-async function packUrls() {
-  const roles = {};
-  for (const role of PACK_ROLES) {
-    for (const name of role.files) {
-      const file = path.join(packDir, name);
-      try {
-        if ((await stat(file)).isFile()) {
-          roles[role.role] = assetUrl(file);
-          break;
-        }
-      } catch {
-        // Try the next accepted name for this role.
-      }
-    }
-  }
-  if (Object.keys(roles).length < PACK_ROLES.length) return null;
-  let icons = null;
+/** Manifest rows under the icon root: the icons the pack describes, not PNGs on disk. */
+async function scanIconManifest() {
+  if (!iconDir) return 0;
   try {
-    const manifest = path.join(packDir, 'icons', 'manifest.csv');
-    if ((await stat(manifest)).isFile()) icons = assetUrl(manifest);
+    const manifest = await readFile(path.join(iconDir, 'manifest.csv'), 'utf8');
+    const rows = manifest.trim();
+    return rows ? Math.max(0, rows.split(/\r?\n/).length - 1) : 0;
   } catch {
-    icons = null;
+    return 0;
   }
-  return { label: path.basename(packDir), files: { ...roles, icons } };
 }
 
-async function library() {
-  if (libraryCache.value) return libraryCache.value;
-  // Concurrent requests share one walk rather than each starting their own.
-  if (!libraryScan) {
-    libraryScan = scanLibrary()
-      .then((value) => {
-        libraryCache = { value };
-        return value;
-      })
-      .finally(() => {
-        libraryScan = null;
-      });
-  }
-  return libraryScan;
-}
-
-let frameScan = null;
 /**
  * Every `<stem>_f<frame>.png` set the card holds, grouped by stem. A stem repeated in another
  * CD folder keeps the copy with the most frames, so frame numbers stay contiguous.
  */
-async function frameLibrary() {
-  if (frameScan) return frameScan;
-  frameScan = (async () => {
-    const byStem = new Map();
-    for (const dir of frameDirs) {
-      let names;
-      try {
-        names = await readdir(dir);
-      } catch {
-        continue;
-      }
-      const groups = new Map();
-      for (const name of names) {
-        const match = /^(.*)_f(\d+)\.png$/i.exec(name);
-        if (!match) continue;
-        const stem = match[1].toUpperCase();
-        const group = groups.get(stem) ?? { dir, frames: [] };
-        group.frames.push({ index: Number(match[2]), name });
-        groups.set(stem, group);
-      }
-      for (const [stem, group] of groups) {
-        const current = byStem.get(stem);
-        if (!current || group.frames.length > current.frames.length) byStem.set(stem, group);
-      }
+async function scanFrames() {
+  const byStem = new Map();
+  for (const dir of frameDirs) {
+    let names;
+    try {
+      names = await readdir(dir);
+    } catch {
+      continue;
     }
-    const sets = [...byStem.entries()]
-      .map(([stem, group]) => ({ stem, frames: group.frames.length, dir: path.basename(group.dir) }))
-      .sort((left, right) => left.stem.localeCompare(right.stem));
-    const frames = [...byStem.values()].reduce((sum, group) => sum + group.frames.length, 0);
-    return { byStem, sets, counts: { sets: sets.length, frames } };
-  })().catch((error) => {
-    frameScan = null;
-    throw error;
-  });
-  return frameScan;
+    const groups = new Map();
+    for (const name of names) {
+      const match = /^(.*)_f(\d+)\.png$/i.exec(name);
+      if (!match) continue;
+      const stem = match[1].toUpperCase();
+      const group = groups.get(stem) ?? { dir, frames: [] };
+      group.frames.push({ index: Number(match[2]), name });
+      groups.set(stem, group);
+    }
+    for (const [stem, group] of groups) {
+      const current = byStem.get(stem);
+      if (!current || group.frames.length > current.frames.length) byStem.set(stem, group);
+    }
+  }
+  const sets = [...byStem.entries()]
+    .map(([stem, group]) => ({ stem, frames: group.frames.length, dir: path.basename(group.dir) }))
+    .sort((left, right) => left.stem.localeCompare(right.stem));
+  const frames = [...byStem.values()].reduce((sum, group) => sum + group.frames.length, 0);
+  return { byStem, sets, counts: { sets: sets.length, frames } };
 }
 
-async function packState() {
-  const missing = [];
-  for (const role of PACK_ROLES) {
-    let found = false;
-    for (const name of role.files) {
-      try {
-        const info = await stat(path.join(packDir, name));
-        if (info.isFile()) {
-          found = true;
-          break;
-        }
-      } catch {
-        // A missing alternative is not an answer until every name was tried.
-      }
+async function buildIndex(signature) {
+  // A root that appeared or vanished changes what /api/file may serve, so the jail is rebuilt
+  // from the same directories the index was read from.
+  await resolveAssetRoots();
+  const pack = await scanPack();
+  const { bams, wavs, spls } = await scanLists();
+  const frames = await scanFrames();
+  const icons = await scanIconManifest();
+  return {
+    signature,
+    pack,
+    bams,
+    wavs,
+    spls,
+    frames,
+    counts: {
+      bams: bams.length,
+      wavs: wavs.length,
+      spls: spls.length,
+      frames: frames.counts.frames,
+      icons,
+    },
+    available: Boolean(pack.pack) || bams.length + wavs.length + spls.length + frames.counts.sets > 0,
+  };
+}
+
+/** The card changed while it was being scanned often enough that no answer would be true. */
+class UnstableLibraryError extends Error {
+  constructor() {
+    super('the card changed faster than it could be scanned');
+    this.name = 'UnstableLibraryError';
+  }
+}
+
+const MAX_INDEX_ATTEMPTS = 3;
+
+/**
+ * The current world, rebuilt only when the paths behind it have changed.
+ *
+ * Two rules keep a scan from answering for a card that is no longer mounted. A build installs
+ * its index only if no newer build has replaced it in the meantime, so a slow scan of the old
+ * card cannot overwrite a fast scan of the new one. And a build's result is returned only when
+ * the signature still matches afterwards: if the card moved while it was being read, that
+ * result is discarded and the new world is scanned, which is why a removal can never be
+ * answered from a listing taken before it.
+ */
+async function currentIndex() {
+  for (let attempt = 0; attempt < MAX_INDEX_ATTEMPTS; attempt += 1) {
+    const signature = await rootsSignature();
+    if (indexCache && indexCache.signature === signature) return indexCache;
+    if (!indexBuild || indexBuild.signature !== signature) {
+      const build = { signature, promise: buildIndex(signature) };
+      indexBuild = build;
+      void build.promise
+        .then((value) => {
+          if (indexBuild === build) indexCache = value;
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (indexBuild === build) indexBuild = null;
+        });
     }
-    if (!found) missing.push(role.files.join(' or '));
+    const value = await indexBuild.promise;
+    // `attempt` buys a second scan for a card that changed under the first one; a card being
+    // rewritten continuously is a genuinely unstable world and should say so, not guess.
+    if (value.signature === (await rootsSignature())) return value;
   }
-  let icons = false;
-  try {
-    icons = (await stat(path.join(packDir, 'icons', 'manifest.csv'))).isFile();
-  } catch {
-    icons = false;
-  }
-  return { present: missing.length === 0, missing, icons };
+  throw new UnstableLibraryError();
 }
 
 function cacheControl(file) {
@@ -479,10 +540,11 @@ function sendText(req, res, status, text) {
   res.end(req.method === 'HEAD' ? undefined : text);
 }
 
-function sendJson(req, res, status, body) {
+function sendJson(req, res, status, body, headers = null) {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     ...SECURITY_HEADERS,
+    ...headers,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(text),
     'Cache-Control': 'no-store',
@@ -565,32 +627,44 @@ function isAppRoute(pathname) {
 }
 
 async function health(req, res) {
-  const pack = await packState();
-  let summary = null;
+  // One snapshot for both halves of the answer: the pack state and the library come from the
+  // same scan, so a health response cannot say "no pack" while the library offers 107 BAMs.
+  let index = null;
+  let checked = 'filenames';
+  let indexError = null;
   try {
-    const data = await library();
-    summary = {
-      available: data.available,
-      bams: data.counts.bams,
-      wavs: data.counts.wavs,
-      frames: data.counts.frames,
-    };
-  } catch {
-    summary = { available: false, bams: 0, wavs: 0, frames: 0 };
+    index = await currentIndex();
+  } catch (error) {
+    // A card being rewritten is not an empty card. Saying "unknown" is the only honest answer
+    // the API can share, and /api/library and /api/frames say it with a 503 to match.
+    checked = error instanceof UnstableLibraryError ? 'unstable' : 'error';
+    indexError = error instanceof Error ? error.message : String(error);
   }
+  const pack = index
+    ? index.pack.state
+    : { present: null, missing: [], icons: null };
+  const summary = index
+    ? {
+        available: index.available,
+        bams: index.counts.bams,
+        wavs: index.counts.wavs,
+        frames: index.counts.frames,
+      }
+    : null;
   // `status` and `ready` both describe the deployment: ok/true only when the build is
   // servable and the default pack is complete. The HTTP status stays 200 while the server
   // itself is up; 503 means there is no build to serve.
-  const ready = Boolean(buildHash) && pack.present;
+  const ready = Boolean(buildHash) && pack.present === true;
   const body = {
     status: ready ? 'ok' : 'degraded',
     ready,
     build: buildHash,
     startedAt: startedAt.toISOString(),
     uptimeSec: Math.round(process.uptime()),
-    pack: { ...pack, checked: 'filenames' },
+    pack: { ...pack, checked },
     library: summary,
     ...(buildError ? { error: buildError } : {}),
+    ...(indexError ? { indexError } : {}),
   };
   res.writeHead(buildHash ? 200 : 503, {
     ...SECURITY_HEADERS,
@@ -680,23 +754,38 @@ const server = createServer(async (req, res) => {
   }
   if (pathname === '/api/library' || pathname === '/api/library/') {
     try {
-      const data = await library();
+      const data = await currentIndex();
+      const bams = data.bams.slice(0, LIST_LIMIT);
+      const wavs = data.wavs.slice(0, LIST_LIMIT);
+      const spls = data.spls.slice(0, LIST_LIMIT);
       sendJson(req, res, 200, {
         available: data.available,
-        pack: data.pack,
-        bams: data.bams.slice(0, LIST_LIMIT),
-        wavs: data.wavs.slice(0, LIST_LIMIT),
-        spls: data.spls.slice(0, LIST_LIMIT),
+        pack: data.pack.pack,
+        bams,
+        wavs,
+        spls,
         counts: data.counts,
+        // A count larger than its list is not a lie when it says so.
+        truncated: {
+          bams: bams.length < data.bams.length,
+          wavs: wavs.length < data.wavs.length,
+          spls: spls.length < data.spls.length,
+        },
       });
     } catch (error) {
+      // A card being rewritten is "unknown, ask again", which every endpoint says the same way;
+      // anything else is a real failure. Neither is allowed to look like an empty library.
+      if (error instanceof UnstableLibraryError) {
+        sendJson(req, res, 503, { error: error.message, unstable: true }, { 'Retry-After': '1' });
+        return;
+      }
       sendJson(req, res, 500, { error: error instanceof Error ? error.message : String(error) });
     }
     return;
   }
   if (pathname === '/api/frames' || pathname === '/api/frames/') {
     try {
-      const data = await frameLibrary();
+      const data = (await currentIndex()).frames;
       const requested = url.searchParams.get('set');
       if (requested) {
         const stem = requested.trim().toUpperCase();
@@ -717,8 +806,19 @@ const server = createServer(async (req, res) => {
         });
         return;
       }
-      sendJson(req, res, 200, { sets: data.sets.slice(0, LIST_LIMIT), counts: data.counts });
+      const sets = data.sets.slice(0, LIST_LIMIT);
+      sendJson(req, res, 200, {
+        sets,
+        counts: data.counts,
+        truncated: { sets: sets.length < data.sets.length },
+      });
     } catch (error) {
+      // A card being rewritten is "unknown, ask again", which every endpoint says the same way;
+      // anything else is a real failure. Neither is allowed to look like an empty library.
+      if (error instanceof UnstableLibraryError) {
+        sendJson(req, res, 503, { error: error.message, unstable: true }, { 'Retry-After': '1' });
+        return;
+      }
       sendJson(req, res, 500, { error: error instanceof Error ? error.message : String(error) });
     }
     return;
@@ -804,8 +904,7 @@ server.listen(port, host, () => {
   console.log(`[serve] pack=${packDir}`);
   console.log(`[serve] library roots=${assetRoots.length ? assetRoots.join(', ') : 'none'}`);
   if (buildError) console.error(`[serve] ${buildError}`);
-  // Warm both indexes while the first visitor is still loading the app shell; the scans are
-  // one-shot, so their cost is paid once per process instead of on the first request.
-  void library().catch(() => {});
-  if (frameDirs.length > 0) void frameLibrary().catch(() => {});
+  // Warm the index while the first visitor is still loading the app shell. It is rebuilt only
+  // when its roots change, so this scan is paid once per card, not once per request.
+  void currentIndex().catch(() => {});
 });

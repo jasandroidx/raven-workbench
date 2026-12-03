@@ -130,7 +130,8 @@ The published build reads the real games from the card, not just a folder you pi
 
 - `GET /api/library` lists the `baldur-pack` record files, real BAMs only (magic-checked,
   V1/V2, frame and cycle counts read from their headers), WAVs tagged `riff` or `acm`, and
-  the frame/icon counts. A directory scan is cached for 30 s.
+  the frame and icon counts. `frames` means the frames of the indexed animation sets — the
+  same number `/api/frames` reports — not every PNG under `icons/`.
 - `GET /api/file?path=…` streams one file, gzip where it helps, and refuses anything whose
   real path is outside the configured roots.
 - Browse imports the card pack automatically on first load and serves item/spell icons
@@ -139,12 +140,16 @@ The published build reads the real games from the card, not just a folder you pi
 
 With the RAVENBENCH card mounted, the server finds it at
 `/run/media/<user>/RAVENBENCH/bg2` with no configuration and serves that folder's own
-`baldur-pack`: 107 real BAMs, 19 WAVC voices and 4,266 icons (the 69,981 PNGs under `icons/`
-are that art plus the 65,606 creature-animation frames). It also
-indexes the card's **593 creature-animation frame sets** (65,606 PNGs under
-`icons/creatures*`); the Forge's **Card** panel lists them and opens a set as a playable,
-paintable sprite, and Browse's rail has a **Card frames** shortcut to that panel. The index is
-built once at startup, so restart the service after changing the card. The card's `extracted/` folder holds 371 files named `.bam` that are really WED/TIS area data; the server
+`baldur-pack`: 107 real BAMs, 19 WAVC voices and 4,266 icons. It also indexes the card's
+**593 creature-animation frame sets** (65,606 frames under `icons/creatures*`); the Forge's
+**Card** panel lists them and opens a set as a playable, paintable sprite, and Browse's rail
+has a **Card frames** shortcut to that panel. `/health`, `/api/library` and `/api/frames` all
+answer from one index, rebuilt whenever the directories or manifests behind it change, so
+swapping or ejecting the card needs no restart and no two endpoints can describe different
+cards. (The signal is modification times; FAT's are two-second, so two changes inside one
+tick are seen together.) A card being rewritten faster than it can be scanned gets a `503`
+with `unstable: true` from `/api/library` and `/api/frames`, and `pack.checked: "unstable"`
+with a `null` library from `/health` — unknown, rather than an invented empty card. The card's `extracted/` folder holds 371 files named `.bam` that are really WED/TIS area data; the server
 checks signatures instead of trusting the name, so the animation list is the 107 that are
 BAMs. No `.pvrz` exists on this card. Without a card the generated sample library is still
 served out of `dist/demo`, so Browse reports nonzero animations and voices and the Forge opens
