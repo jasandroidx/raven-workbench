@@ -77,4 +77,4 @@ export type SpellDraft = {
   updatedAt: string;
 };
 
-export type ForgeTab = 'animate' | 'voice' | 'spell';
+export type ForgeTab = 'animate' | 'voice' | 'spell' | 'creature' | 'bif';

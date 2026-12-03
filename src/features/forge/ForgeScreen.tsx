@@ -26,6 +26,8 @@ import { useForge } from './useForge';
 import { SoundTab } from './SoundTab';
 import { SpellTab } from './SpellTab';
 import { SpriteTab } from './SpriteTab';
+import { CreViewer } from './CreViewer';
+import { BifBrowser } from './BifBrowser';
 import type { ForgeTab } from './types';
 
 type Props = {
@@ -41,6 +43,8 @@ const TABS: { key: ForgeTab; label: string; note: string }[] = [
   { key: 'animate', label: 'Sprites', note: 'BAM v1, BAMC, BAM v2/PVRZ and PNG animations, painted frame by frame' },
   { key: 'voice', label: 'Voices', note: 'WAV/WAVC, Ogg and MP3 clips with a waveform' },
   { key: 'spell', label: 'Spells', note: 'Open a .spl, edit its header fields, export it' },
+  { key: 'creature', label: 'Creatures', note: 'View CRE creature stats, spells, equipment, colors' },
+  { key: 'bif', label: 'BIF Archive', note: 'Browse and extract resources from BIFC archives' },
 ];
 
 const ACCEPT = '.bam,.bamc,.pvrz,.spl,.wav,.wavc,.ogg,.mp3,.flac,.png';
@@ -59,6 +63,8 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
   const [frameLimit, setFrameLimit] = useState(FRAME_PAGE);
   const [opening, setOpening] = useState<string | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
+  const [creatureData, setCreatureData] = useState<Uint8Array | null>(null);
+  const [bifData, setBifData] = useState<Uint8Array | null>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
 
@@ -79,9 +85,32 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
     if (autoCard) setCardOpen(true);
   }, [autoCard]);
 
-  /** A picked spell file is data, so open the tab that edits it. */
+  /** A picked file is data, so open the appropriate tab. */
   const openFiles = (files: File[]) => {
-    if (files.some((file) => /\.spl$/i.test(file.name))) setTab('spell');
+    if (files.some((file) => /\.cre$/i.test(file.name))) {
+      setTab('creature');
+      const creFile = files.find((f) => /\.cre$/i.test(f.name));
+      if (creFile) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          setCreatureData(new Uint8Array(reader.result as ArrayBuffer));
+          void forge.addFiles(files);
+        };
+        reader.readAsArrayBuffer(creFile);
+      }
+    }
+    if (files.some((file) => /\.bif$/i.test(file.name))) {
+      setTab('bif');
+      const bifFile = files.find((f) => /\.bif$/i.test(f.name));
+      if (bifFile) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          setBifData(new Uint8Array(reader.result as ArrayBuffer));
+          void forge.addFiles(files);
+        };
+        reader.readAsArrayBuffer(bifFile);
+      }
+    }
     void forge.addFiles(files);
   };
 
@@ -516,6 +545,20 @@ export function ForgeScreen({ summary, query, autoSamples = 0, autoCard = 0 }: P
           docs={forge.docs}
           sounds={forge.sounds}
           spells={forge.spells}
+        />
+      )}
+      {tab === 'creature' && (
+        <CreViewer
+          data={creatureData ?? undefined}
+          open={tab === 'creature'}
+          onClose={() => setTab('animate')}
+        />
+      )}
+      {tab === 'bif' && (
+        <BifBrowser
+          data={bifData ?? undefined}
+          open={tab === 'bif'}
+          onClose={() => setTab('animate')}
         />
       )}
 
