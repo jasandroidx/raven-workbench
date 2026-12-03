@@ -1,51 +1,111 @@
 # Raven Workbench
 
-A design workbench for an original Icewind Dale-like game — an isometric,
-real-time-with-pause, party-based tactical combat game with original
-world, rules, and content (no D&D IP).
+A local-first workbench for Infinity Engine art, sound and spell data — and for making
+something of your own out of it.
 
-The workbench is a searchable browser, calculator set, and combat lab built
-over reference data extracted from Baldur's Gate II and Icewind Dale II.
-It exists to help design the new game, not to edit or ship the old ones.
+Three screens, one shared data model:
 
-## What it does
+- **Browse** — search every creature, item, weapon and spell in an extracted data pack.
+  Inspect a record, see its icon, and follow it to the visual archive.
+- **Bench** — the folder player. Point it at a folder of pre-rendered `<BAM>_fN.png` frames
+  (and an optional spell→animation map) and step through them.
+- **Forge** — open the game's files themselves: decode a `.bam`, play it, paint on its
+  frames, and export the result. Play `.wav`/`.wavc` clips with a waveform. Attach an
+  animation and a voice to a spell, preview the cast, and export the spell.
 
-Six modes, one shared data model:
+Nothing is uploaded. Files are decoded in the tab, edits live in this browser, and every
+export is a normal download.
 
-- **Browse** — search and filter creatures, items, spells, animations,
-  sounds, and rules. Inspect any record and follow its relationships.
-- **Connect** — the relationship map. Jump creature → loot table → item →
-  ability → effect → spell and back.
-- **Compare** — calculators. Attack, spell/effect, survivability,
-  equipment, party, loot, sensitivity. Every result shows its math and
-  assumptions. No black-box power score.
-- **Author** — build original game data with typed forms and bulk editing.
-  Your original content stays separate from reference data.
-- **Play** — animation viewer, sound viewer, and a small deterministic
-  real-time-with-pause combat lab for testing encounters.
-- **Collaborate** — optional shared storage later. Local-first always.
+## What the Forge handles
+
+| Input | What happens |
+|---|---|
+| `BAM ` + `V1  ` | Decoded in the browser: header, 256-colour palette, RLE frames, cycles, anchors. |
+| `BAMC` | Inflated with the platform's zlib and decoded the same way. |
+| `BAM ` + `V2  ` | Decoded: each frame entry names a run of rectangles cut from external `MOSxxxx.PVRZ` pages, which are zlib-inflated, DXT-decoded (BC1/BC3) and composited. Pick the BAM with its pages. |
+| `PVRZ` | A texture page: read only as part of the BAM v2 that references it, and reported on its own rather than opened. |
+| `<stem>_f<N>.png` sets | Grouped per folder, ordered by frame number, one sequence. |
+| single `.png` | A one-frame document — item and weapon icons can be painted too. |
+| `RIFF`/`WAVE` | PCM 8/16/24/32, IEEE float32, IMA ADPCM (0x11) and MS ADPCM (0x02). |
+| `WAVC` (RIFF inside) | Unwrapped and decoded. |
+| `WAVC` (Interplay ACM) | Decoded in the browser by this repo's clean-room ACM decoder: real duration, channels, waveform, Web Audio playback and a 16-bit RIFF WAV export of the exact decoded samples. |
+| Ogg / MP3 / FLAC | Handed to the browser's own codec and played. |
+| `SPL ` + `V1  ` | Decoded as data: type, school, secondary type, level, casting graphics, spellbook-icon and completion-sound resrefs. An edit patches a copy of the header, so extended headers and every unknown byte survive the export. |
+
+Editing is pixel work on the frame you are looking at: pencil, eraser, flood fill,
+eyedropper, colour swap, three brush sizes, the source palette as swatches, onion skin and
+50-step undo/redo. A stroke is one undo step, and the document only changes on pointer-up.
+
+Exports:
+
+- **Frame PNG** — the frame as shown, named `<sprite>-<sequence>-f<N>.png` so a sequence's
+  frame 3 is never confused with the document's frame 3.
+- **Sheet + JSON** — the whole sequence on one transparent sheet plus a sidecar with the
+  exact cell rectangles, anchors and delays, delivered as a single zip. Chrome allows one
+  download per gesture, so the pair travels together instead of dropping the JSON.
+- **Animated GIF** — looping, transparency preserved, encoded in-app.
+- **BAM V1** — palette-indexed RLE frames, the source anchors and every sequence as a
+  cycle, written by this repo's own encoder (the file a game can load back).
+
+A v2 document exports the same way. Its frames already carry RGBA and it has no palette of
+its own, so the exported V1 gets a table quantised from the document's colours.
+
+Interplay ACM is decoded from the format's own algorithm (libacm/FFmpeg behaviour,
+clean-room TypeScript in `src/formats/acm.ts`) — no GPL code is vendored. Decoding is
+validated sample-for-sample against libacm's reference decoder on five real card files
+(two stereo WAVC voices, one mono WAVC voice, two stereo plain ACM streams): every sample
+matches on all five. Exported WAVs are byte-identical to that reference; `Am0072.wav`
+(25.09 s, stereo, 22,050 Hz, 1,106,546 samples) also matches ffmpeg's `interplayacm`
+decode exactly. The decoder has a committed synthetic ACM fixture, so `npm test` covers the
+codec without the SD card.
+
+Browse's **Card voices** button opens a shelf of the card's WAVC/ACM clips: pick one and
+the page fetches, decodes, draws its waveform and plays it through Web Audio, with the
+same decoded-WAV export. The Forge's Voices tab does the same for clips opened from the
+**Card** panel.
+
+The **Spells** tab starts from the pack's spell rows when a pack is loaded and from five
+original demo spells otherwise. A draft can attach one animation sequence and one clip; the
+cast preview plays them together. Drafts are stored under `raven-forge-spells-v1` in this
+browser and export as JSON or CSV, with attachments named by source file and sequence — no
+guessed resrefs.
+
+A real `.spl` opens as data: **Samples** (or **Files**) loads it into the list, and the panel
+edits the header's own fields — type, school, secondary type, level, casting graphics,
+spellbook icon, completion sound and exclusion flags — beside its icon, its cast animation and
+its voice. **Export SPL** writes a patched copy of the original bytes and only rewrites fields
+that actually changed, so a level edit changes one byte; extended headers, feature blocks,
+unused resref padding and every byte the editor does not understand survive the export.
+
+### Sample library
+
+`public/demo/` holds a generated set so no screen is a dead end without a game install:
+
+| File | What it is |
+|---|---|
+| `ember-wisp.bam` | BAM v1 creature, 29 frames, idle/walk/attack/cast/hit cycles |
+| `emberlance.bam` | BAM v1 spell effect, 15 frames, charge/bolt/impact |
+| `cinder-gate.bam` + `MOS9000.PVRZ` | BAM **v2** portal, 3 frames composited from a DXT1 page |
+| `RVICON01.bam` | BAM v1 item/weapon icon, 32×32 |
+| `sample-voice.wavc` | WAVC cast utterance, 2.0 s of 22 kHz mono PCM |
+| `cue-arcane.wav` | 1.4 s RIFF cue |
+| `rven01.spl` | SPL v1 spell: wizard, level 3, Evocation, icon `RVICON01`, sound `RVCASTA1` |
+
+`tools/ravenpack/make_demo_assets.py` writes all of them — procedural shapes and tones, no
+game bytes — with this repo's Python BAM encoder and a DXT1/PVRZ writer. That also makes them
+a cross-implementation check: the TypeScript decoders are tested against bytes the Python
+encoder wrote (`src/lib/__tests__/samples.test.ts`). Regenerate with `npm run demo:assets`.
+
+Browse counts the samples in its animation and voice lanes and its **Open samples** button
+loads them all into the Forge; the Forge's **Samples** button does the same.
 
 ## Stack
 
-- React + TypeScript + Vite
-- TanStack Virtual for the ledger; sorting and filtering are SQL, not client-side
-- SQLite for search and queries: `@sqlite.org/sqlite-wasm` with FTS5 and a trigram index in a
-  Web Worker, over an in-memory database built from the CSVs at import time
-- Framework-independent TypeScript package for the calculation engine
-
-## Status
-
-Phase 1 (Browse) is built. Creatures are complete end to end — ledger, search, facets,
-inspector, keyboard — and items, spells and animations are listable with their own summary.
-Not built yet: generated plates, the References and Raw tabs, the animation bench and BAM
-playback, the ⌘K palette, persistence across reloads, and every other mode (they say so
-rather than showing a fake screen). The acceptance record is in `docs/PHASE-1.md` §10.
-
-## Reference data stays local
-
-This repo holds the tool only. BG2/IWD2 reference data (extracted CSVs,
-icons, animation frames, parsed logic) lives on the local machine and is
-loaded at runtime. It is never committed here. See `data/` in `.gitignore`.
+- React + TypeScript + Vite, Tailwind v4 tokens in `src/styles/tokens.css`
+- SQLite (`@sqlite.org/sqlite-wasm`, FTS5) in a Web Worker for Browse's search and facets
+- Dependency-free codecs in `src/formats/` (BAM, WAV/ADPCM, Interplay ACM) and `src/lib/`
+  (GIF, sheets, zip)
+- Optional Tauri shell for a native window and `ravenpack://` folder reads
 
 ## Getting started
 
@@ -54,41 +114,84 @@ npm install
 npm run dev
 ```
 
-Then press **Choose folder** and pick the directory holding `creatures.csv`, `items.csv`,
-`spells.csv` and `manifest-cd2.csv` (an `icons/manifest.csv` beside them is recorded, not
-ingested). You can pick a folder above the pack instead — `Downloads`, the extraction root, or
-the pack itself: the workbench reads the CSV headers inside the pick, finds the folder holding
-all four record files, highlights it and imports only those files. If the pick holds a partial
-pack, the card shows which roles were found and the columns the missing one needs.
+Browse: press **Choose folder** and pick the directory holding `creatures.csv`,
+`items.csv`, `spells.csv` and `manifest-cd2.csv` (an `icons/manifest.csv` beside them is
+recorded, not ingested). You can pick a folder above the pack — `Downloads`, the extraction
+root, or the pack itself: the workbench reads the CSV headers inside the pick, finds the
+folder holding all four record files, highlights it and imports only those files.
 
-The browser reads those files, builds an in-memory SQLite database in a worker and
-shows a digest of exactly what it read. Nothing is uploaded and no database is written to disk;
-a reload means picking the folder again.
+Forge: press **Samples** for the generated set (BAM v1, BAM v2 with its PVRZ page, an icon, a
+voice and a spell file), or **Files**/**Folder** and pick `.bam`, `.pvrz`, `.spl`,
+`.wav`/`.wavc`, Ogg/MP3/FLAC or `.png` files. Dropping files on the screen works too.
 
-The **Frame folder** button in the Bench works the same way in reverse: it reports what the pick
-contributed — frame sets, frames, PNGs and whether a spell→animation map was found.
+### Powered by the game on the SD card
+
+The published build reads the real games from the card, not just a folder you pick:
+
+- `GET /api/library` lists the `baldur-pack` record files, real BAMs only (magic-checked,
+  V1/V2, frame and cycle counts read from their headers), WAVs tagged `riff` or `acm`, and
+  the frame/icon counts. A directory scan is cached for 30 s.
+- `GET /api/file?path=…` streams one file, gzip where it helps, and refuses anything whose
+  real path is outside the configured roots.
+- Browse imports the card pack automatically on first load and serves item/spell icons
+  straight from the card; its **Voices** shelf decodes and plays the real WAVC/ACM clips.
+  The Forge's **Card** panel lists and opens the real BAMs and voices with one click.
+
+With the RAVENBENCH card mounted, the server finds it at
+`/run/media/<user>/RAVENBENCH/bg2` with no configuration and serves that folder's own
+`baldur-pack`: 107 real BAMs, 19 WAVC voices and 4,266 icons (the 69,981 PNGs under `icons/`
+are that art plus the 65,606 creature-animation frames). It also
+indexes the card's **593 creature-animation frame sets** (65,606 PNGs under
+`icons/creatures*`); the Forge's **Card** panel lists them and opens a set as a playable,
+paintable sprite, and Browse's rail has a **Card frames** shortcut to that panel. The index is
+built once at startup, so restart the service after changing the card. The card's `extracted/` folder holds 371 files named `.bam` that are really WED/TIS area data; the server
+checks signatures instead of trusting the name, so the animation list is the 107 that are
+BAMs. No `.pvrz` exists on this card. Without a card the generated sample library is still
+served out of `dist/demo`, so Browse reports nonzero animations and voices and the Forge opens
+a v1 animation, a v2/PVRZ one, an icon, a voice and a spell. A mounted card or a picked folder
+always takes precedence.
+
+Roots come from `RAVEN_CARD_DIR` (default: `/run/media/*/RAVENBENCH/bg2` when present),
+with `RAVEN_PACK_DIR`, `RAVEN_ICON_DIR`, `RAVEN_BAM_DIRS`, `RAVEN_WAV_DIRS` as overrides.
+With no card and no API the app falls back to the folder pickers exactly as before.
 
 ### On the tailnet
 
-The dev server is published to the tailnet at `https://boydscomp.tail20a090.ts.net:8443`
-(tailnet only) by `tailscale serve --https=8443 http://127.0.0.1:5173`. The mapping survives
-reboots; the server does not, so restart it with `npm run dev`. `vite.config.ts` allows that
-MagicDNS host and pins port 5173, so a renamed node or a busy port fails loudly instead of
-serving something else. Reference data stays local: another device loads the UI, but supplies
-its own folder, and Android cannot pick a directory at all.
+The built app is published to the tailnet at `https://boydscomp.tail20a090.ts.net:8443`
+(tailnet only). A `systemd --user` service (`raven-workbench`) serves `dist/` on
+`127.0.0.1:4173` with `Restart=always`, and `tailscale serve --https=8443` maps the MagicDNS
+URL to it. `npm run dev` stays on 5173 and is not published. `GET /health` reports the build
+hash and whether the default pack folder is present; it does not serve pack bytes. Deploy
+with `npm run build && systemctl --user restart raven-workbench`. See `docs/TAILNET.md`.
 
-`npm test` runs the unit tests plus a real-extraction test when `~/Downloads/baldur` exists
-(the discovery tests use synthetic header rows only);
-`npm run test:bam` runs the read-only BAMC checker's fixtures; `npm run bench:fts` reproduces
-the import/query numbers in `docs/PHASE-1.md` §2.
+### Checks
+
+```sh
+npm test          # unit tests, including the codecs against committed demo assets
+npm run typecheck
+npm run build
+npm run test:bam  # the read-only BAM signature checker's fixtures
+```
+
+## Reference data stays local
+
+This repo holds the tool only. BG2/IWD2 reference data (extracted CSVs, icons, animation
+frames, parsed logic) lives on the local machine and is loaded at runtime; it is never
+committed here. See `data/` in `.gitignore`. The only committed art is the procedural demo
+under `public/demo/`.
 
 ## Docs
 
-- `docs/ARCHITECTURE.md` — the full research report behind this design
-  (stack choice, open-source patterns to steal, data model, calculators,
-  combat lab, milestones).
-- `docs/RESEARCH.md` — sourced research dossier: format specs, SQLite/FTS
-  probe results, determinism patterns, and tools, with a link for every claim.
-- `docs/PHASE-1.md` — the concrete Phase 1 build: schema, SQLite-WASM/FTS5
-  worker, CSV import, first table/inspector slice, acceptance checks, and
-  `scripts/check-bam-signatures.mjs` (read-only, run it on the VM).
+- `docs/ARCHITECTURE.md` — the research report behind the design.
+- `docs/RESEARCH.md` — sourced dossier: format specs, SQLite/FTS probes, tools.
+- `docs/PHASE-1.md` — the Browse build: schema, worker, CSV import, acceptance checks.
+- `docs/PACK-CONTRACT.md` — the pack contract the pipeline and the app share.
+- `docs/CRE-ANIMATION-CHAIN.md` — how a creature row reaches a BAM, and what is missing.
+- `docs/ASSET-INVENTORY.md` — what art and data actually exist on this machine.
+- `docs/TAILNET.md` — the supervised tailnet deployment and its 502 checklist.
+- `docs/ATTACK-PLAN.md` — what the card makes possible and the order to build it.
+- `docs/research/CARD-ATLAS.md` — 32 tables computed from the real BG2 data on the card.
+- `docs/research/IE-FORMATS.md` — BAM v1/v2, TIS, SPL/ITM/CRE offsets, ACM, licences.
+- `docs/research/MODS-AND-BUILDS.md` — the mods and UI overhauls worth learning from.
+- `docs/research/REA-INTEL.md` — what the card's extracted data confirms in our docs.
+- `docs/research/CRAFT-APPS.md` — the ArtCraft apps that work here, proven on card data.
