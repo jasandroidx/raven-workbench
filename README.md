@@ -140,9 +140,11 @@ The published build reads the real games from the card, not just a folder you pi
 
 With the RAVENBENCH card mounted, the server finds it at
 `/run/media/<user>/RAVENBENCH/bg2` with no configuration and serves that folder's own
-`baldur-pack`: 107 real BAMs, 19 WAVC voices and 4,266 icons — `counts.icons` is the rows of
-the icon manifest `/api/library` advertises, the same file Browse imports, so the count and
-the icons cannot describe different manifests. It also indexes the card's **593
+`baldur-pack`: 107 real BAMs, 19 WAVC voices and its icons — 4,266 rows in the card's
+`icons/manifest.csv` (3,792 in the fallback copy on this machine). `counts.icons` is the row
+count of the manifest `/api/library` advertises, the same file Browse imports, and the pack's
+own copy wins when it ships one, so the number and the icons cannot describe different
+manifests. It also indexes the card's **593
 creature-animation frame sets** (65,606 frames under `icons/creatures*`); the Forge's **Card**
 panel lists them and opens a set as a playable, paintable sprite, and Browse's rail has a
 **Card frames** shortcut to that panel. `/health`, `/api/library` and `/api/frames` all answer

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -402,10 +402,58 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         const health = JSON.parse((await request(server.port, '/health')).body.toString());
         assert.equal(health.pack.present, true);
         assert.equal(health.ready, true);
+
+        // Eject and remount at the same path: degraded while it is gone, back with no restart.
+        await rename(lateRoot, `${lateRoot}.off`);
+        let gone = null;
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          gone = JSON.parse((await request(server.port, '/api/library')).body.toString());
+          if (gone.pack === null) break;
+          await delay(100);
+        }
+        assert.equal(gone.pack, null);
+        assert.deepEqual(gone.bams, []);
+        const goneHealth = JSON.parse((await request(server.port, '/health')).body.toString());
+        assert.equal(goneHealth.pack.present, false);
+        assert.equal(goneHealth.ready, false);
+
+        await rename(`${lateRoot}.off`, lateRoot);
+        let back = null;
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          back = JSON.parse((await request(server.port, '/api/library')).body.toString());
+          if (back.pack?.label === 'baldur-pack') break;
+          await delay(100);
+        }
+        assert.equal(back.pack.label, 'baldur-pack');
+        assert.deepEqual(back.bams.map((bam) => bam.name), ['late.BAM']);
       } finally {
         await stopServer(server.child);
         await rm(base, { recursive: true, force: true });
         await rm(fallback, { recursive: true, force: true });
+      }
+    });
+
+    test('a pack without its own icon manifest uses the card-wide one', async () => {
+      const pack = await makePack();
+      await rm(path.join(pack, 'icons', 'manifest.csv'));
+      const cardWide = await makeCard();
+      const server = await startServer({
+        RAVEN_PACK_DIR: pack,
+        RAVEN_ICON_DIR: cardWide.icons,
+      });
+      try {
+        const library = JSON.parse((await request(server.port, '/api/library')).body.toString());
+        const advertised = new URL(
+          library.pack.files.icons,
+          'http://card.invalid',
+        ).searchParams.get('path');
+        assert.equal(advertised, path.join(cardWide.icons, 'manifest.csv'));
+        assert.equal(library.counts.icons, 1);
+        assert.equal((await request(server.port, library.pack.files.icons)).status, 200);
+      } finally {
+        await stopServer(server.child);
+        await rm(pack, { recursive: true, force: true });
+        await rm(cardWide.base, { recursive: true, force: true });
       }
     });
 
@@ -634,6 +682,47 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         await writer.catch(() => {});
         await stopServer(churn.child);
         await rm(churnDir, { recursive: true, force: true });
+      }
+    });
+
+    test('a card that stops answering becomes unknown instead of hanging the endpoint', async () => {
+      const slow = await mkdtemp(path.join(tmpdir(), 'raven-slow-'));
+      const frames = path.join(slow, 'frames');
+      await mkdir(frames, { recursive: true });
+      // A deadline measured on a scan that cannot finish inside it, then the same card read
+      // once the scan does finish: the timeout is an answer, not a broken index.
+      const server = await startServer({
+        RAVEN_PACK_DIR: presentPack,
+        RAVEN_FRAME_DIRS: frames,
+        RAVEN_INDEX_DEADLINE_MS: '1',
+      });
+      try {
+        const frame = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+        for (let start = 0; start < 5000; start += 500) {
+          await Promise.all(
+            Array.from({ length: 500 }, (_, offset) =>
+              writeFile(path.join(frames, `S${start + offset}_f0.png`), frame),
+            ),
+          );
+        }
+        const library = await request(server.port, '/api/library');
+        assert.equal(library.status, 503, 'a scan past the deadline is unknown, not a wait');
+        const refusal = JSON.parse(library.body.toString());
+        assert.equal(refusal.unstable, true);
+        assert.match(refusal.error, /did not answer in time/);
+        assert.equal(library.headers['retry-after'], '1');
+
+        let settled = null;
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          settled = await request(server.port, '/api/frames');
+          if (settled.status === 200) break;
+          await delay(50);
+        }
+        assert.equal(settled.status, 200);
+        assert.equal(JSON.parse(settled.body.toString()).counts.sets, 5000);
+      } finally {
+        await stopServer(server.child);
+        await rm(slow, { recursive: true, force: true });
       }
     });
 

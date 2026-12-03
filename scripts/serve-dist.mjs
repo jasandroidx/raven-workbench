@@ -357,11 +357,6 @@ let indexBuild = null;
 
 assignRoots(cardRoot);
 
-/**
- * A cheap stand-in for "is this the same card?". A directory's mtime moves when an entry is
- * added, removed or renamed, and an unmounted card has no stat at all; both are what a swap
- * or an unplug looks like. Reading the tree itself would cost the scan this exists to avoid.
- */
 /** How often a missing card is looked for again; FAT mtimes move in the same steps. */
 const CARD_PROBE_MS = 1000;
 let lastCardProbe = 0;
@@ -375,21 +370,25 @@ let lastCardProbe = 0;
 async function refreshCardRoot() {
   if (cardRoot) {
     try {
-      if ((await stat(cardRoot)).isDirectory()) return false;
+      if ((await stat(cardRoot)).isDirectory()) return;
     } catch {
       // Unmounted: look for a card below.
     }
   }
-  if (Date.now() - lastCardProbe < CARD_PROBE_MS) return false;
+  if (Date.now() - lastCardProbe < CARD_PROBE_MS) return;
   lastCardProbe = Date.now();
   const found = await findCardRoot();
-  if (!found || found === cardRoot) return false;
+  if (!found || found === cardRoot) return;
   cardRoot = found;
   assignRoots(cardRoot);
   console.log(`[serve] card mounted at ${cardRoot}; indexing ${packDir}`);
-  return true;
 }
 
+/**
+ * A cheap stand-in for "is this the same card?". A directory's mtime moves when an entry is
+ * added, removed or renamed, and an unmounted card has no stat at all; both are what a swap
+ * or an unplug looks like. Reading the tree itself would cost the scan this exists to avoid.
+ */
 async function rootsSignature() {
   await refreshCardRoot();
   const parts = [];
@@ -551,15 +550,42 @@ async function buildIndex(signature) {
   };
 }
 
-/** The card changed while it was being scanned often enough that no answer would be true. */
+/** The card could not be read into one answer: changing under the scan, or not answering. */
 class UnstableLibraryError extends Error {
-  constructor() {
-    super('the card changed faster than it could be scanned');
+  constructor(message = 'the card changed faster than it could be scanned') {
+    super(message);
     this.name = 'UnstableLibraryError';
   }
 }
 
 const MAX_INDEX_ATTEMPTS = 3;
+
+/** A card that stalls must answer "unknown", not hold the API open until the mount returns. */
+const INDEX_DEADLINE_MS = (() => {
+  const configured = Number(process.env.RAVEN_INDEX_DEADLINE_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 5000;
+})();
+
+/** Reject as unknown when the index does not answer in time; the scan may still finish. */
+function withDeadline(promise) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new UnstableLibraryError('the card did not answer in time')),
+      INDEX_DEADLINE_MS,
+    );
+    timer.unref();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 /**
  * The current world, rebuilt only when the paths behind it have changed.
@@ -720,7 +746,7 @@ async function health(req, res) {
   let checked = 'filenames';
   let indexError = null;
   try {
-    index = await currentIndex();
+    index = await withDeadline(currentIndex());
   } catch (error) {
     // A card being rewritten is not an empty card. Saying "unknown" is the only honest answer
     // the API can share, and /api/library and /api/frames say it with a 503 to match.
@@ -841,7 +867,7 @@ const server = createServer(async (req, res) => {
   }
   if (pathname === '/api/library' || pathname === '/api/library/') {
     try {
-      const data = await currentIndex();
+      const data = await withDeadline(currentIndex());
       const bams = data.bams.slice(0, LIST_LIMIT);
       const wavs = data.wavs.slice(0, LIST_LIMIT);
       const spls = data.spls.slice(0, LIST_LIMIT);
@@ -866,7 +892,7 @@ const server = createServer(async (req, res) => {
   }
   if (pathname === '/api/frames' || pathname === '/api/frames/') {
     try {
-      const data = (await currentIndex()).frames;
+      const data = (await withDeadline(currentIndex())).frames;
       const requested = url.searchParams.get('set');
       if (requested) {
         const stem = requested.trim().toUpperCase();
