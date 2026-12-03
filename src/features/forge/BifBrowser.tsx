@@ -90,7 +90,8 @@ export function BifBrowser({
       const resourceData = extractResource(bif, bif.resources.indexOf(resource));
       if (resourceData) {
         const blob = new Blob([resourceData.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-        const filename = `${resource.name}.${resource.type.toString(16).toLowerCase()}`;
+        const safeName = resource.name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^.*[/\\]/, '').slice(0, 100);
+        const filename = `${safeName}.${resource.type.toString(16).toLowerCase()}`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
