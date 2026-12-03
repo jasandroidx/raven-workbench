@@ -4,6 +4,10 @@
  * PNG frames keep their server URLs and are decoded by the browser's own image decoder; BAM
  * frames are decoded by `src/formats/bam.ts` and turned into an ImageBitmap. Both become the
  * same `PlayFrame`, so one stage draws either kind at the same scale.
+ *
+ * A dragon frame is too large for one BAM, so the engine splits it into 9 tiles (3×3) and
+ * merges them every frame. The card ships those tiles as separate PNGs; this module composites
+ * them row-major so Play shows the whole creature, not a lone tile.
  */
 import type { Bam } from '@/formats/bam';
 import { frameRgba } from '@/formats/bam';
@@ -155,4 +159,66 @@ export function soundPeaks(audio: DecodedAudio, buckets: number): { mins: Float3
     maxs[bucket] = max === -1 ? 0 : max;
   }
   return { mins, maxs };
+}
+
+/**
+ * A row-major 3×3 merge of nine uniform-size tiles into one frame, like the engine does.
+ * The tiles are assumed to be in order: top-left, top-center, top-right, middle-left, …,
+ * bottom-right. All nine must be the same size; the merge is a single canvas draw of all nine.
+ */
+export async function mergeTileRow(
+  tiles: PlayFrame[],
+  columns: number = 3,
+): Promise<PlayFrame | null> {
+  if (tiles.length !== columns * columns) return null;
+  const first = tiles[0];
+  if (!first) return null;
+  const width = first.width;
+  const height = first.height;
+  if (width === 0 || height === 0) return null;
+  for (const tile of tiles) {
+    if (tile.width !== width || tile.height !== height) return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width * columns;
+  canvas.height = height * columns;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.imageSmoothingEnabled = false;
+  for (let index = 0; index < tiles.length; index += 1) {
+    const tile = tiles[index];
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    context.drawImage(tile.image, column * width, row * height, width, height);
+  }
+  return {
+    key: tiles[0].key,
+    image: canvas,
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
+
+/**
+ * Detect whether a flat list of frames is actually 9 tiles per frame (uniform size, count
+ * divisible by 9), and if so group them into merged frames. When the frames are ordinary
+ * (not tiles), return them unchanged.
+ */
+export async function maybeMergeTiles(frames: PlayFrame[]): Promise<PlayFrame[]> {
+  const count = frames.length;
+  if (count === 0 || count % 9 !== 0) return frames;
+  const tileWidth = frames[0].width;
+  const tileHeight = frames[0].height;
+  if (tileWidth === 0 || tileHeight === 0) return frames;
+  for (let index = 1; index < count; index += 1) {
+    const frame = frames[index];
+    if (frame.width !== tileWidth || frame.height !== tileHeight) return frames;
+  }
+  const merged: PlayFrame[] = [];
+  for (let start = 0; start < count; start += 9) {
+    const mergedFrame = await mergeTileRow(frames.slice(start, start + 9));
+    if (!mergedFrame) return frames;
+    merged.push(mergedFrame);
+  }
+  return merged;
 }

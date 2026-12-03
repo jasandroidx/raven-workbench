@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Database, Images, Search, X } from 'lucide-react';
+import { Database, Search, X } from 'lucide-react';
 import type { ImportSummary } from '@/catalog/protocol';
 import { MODES, type Mode } from '@/modes';
 import { cn } from '@/lib/utils';
@@ -10,14 +10,9 @@ type Props = {
   text: string;
   onText: (text: string) => void;
   onChooseFolder: () => void;
-  /** Plain four-CSV pick for browsers whose folder dialog will not select a folder. */
-  onChooseFiles: () => void;
   onOpenNotes: () => void;
   summary: ImportSummary | null;
   importing: boolean;
-  /** Frame sets indexed from the folders picked so far; null before any pick. */
-  frameCount: number | null;
-  onChooseAssets: () => void;
 };
 
 export function TopBar({
@@ -26,12 +21,9 @@ export function TopBar({
   text,
   onText,
   onChooseFolder,
-  onChooseFiles,
   onOpenNotes,
   summary,
   importing,
-  frameCount,
-  onChooseAssets,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -127,41 +119,33 @@ export function TopBar({
 
       {/* The frame-folder pick feeds the Bench. In the Forge it would look like a second,
           silent file picker, so it is not offered there. */}
-      {mode !== 'Forge' && (
+      {summary ? (
         <button
           type="button"
-          onClick={onChooseAssets}
-          title="Choose the folder that holds icons/ and the spell→animation map"
-          className="hidden shrink-0 items-center gap-1.5 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass xl:inline-flex"
+          onClick={onChooseFolder}
+          className="flex items-center gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass"
+          title={`Reload ${summary.pack.label}`}
         >
-          <Images size={13} aria-hidden />
-          <span className="font-mono tabular-nums">
-            {frameCount === null ? 'Frames' : frameCount.toLocaleString('en-US')}
-          </span>
+          <span
+            className={cn('h-1.5 w-1.5 rounded-full', 'bg-verdigris')}
+            aria-hidden
+          />
+          <span className="max-w-[150px] truncate">{summary.pack.label} · Reload</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onChooseFolder}
+          className="flex items-center gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass"
+          title="Load a game-data folder"
+        >
+          <span
+            className={cn('h-1.5 w-1.5 rounded-full', 'bg-line-strong')}
+            aria-hidden
+          />
+          <span className="max-w-[150px] truncate">No pack · Load folder</span>
         </button>
       )}
-
-      <button
-        type="button"
-        onClick={onChooseFolder}
-        className="flex items-center gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-[11px] text-bone hover:border-brass"
-        title={summary ? summary.pack.label : 'Load a game-data folder'}
-      >
-        <span
-          className={cn('h-1.5 w-1.5 rounded-full', summary ? 'bg-verdigris' : 'bg-line-strong')}
-          aria-hidden
-        />
-        <span className="max-w-[150px] truncate">{summary ? summary.pack.label : 'No pack'}</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={onChooseFiles}
-        title="Select the four CSV files instead of a folder"
-        className="hidden shrink-0 rounded-sm px-1.5 py-1 text-[10px] text-muted hover:text-bone md:inline"
-      >
-        CSVs
-      </button>
 
       <button
         type="button"

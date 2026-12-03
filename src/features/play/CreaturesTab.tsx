@@ -10,7 +10,7 @@ import { Loader2, Search } from 'lucide-react';
 import { usePlayback, prefersReducedMotion } from '@/features/bench/FramePlayer';
 import type { CreatureGroup } from './facings';
 import { facingAt, stepFacing } from './facings';
-import { fetchCardSetFrames, loadPngFrames, type PlayFrame } from './media';
+import { fetchCardSetFrames, loadPngFrames, maybeMergeTiles, type PlayFrame } from './media';
 import { Facings, Stage, ZoomControls } from './Stage';
 import { Transport } from './Transport';
 import { cn } from '@/lib/utils';
@@ -20,11 +20,12 @@ type Props = { groups: CreatureGroup[] };
 type FacingFrames = { direction: number; frames: PlayFrame[] };
 
 export function CreaturesTab({ groups }: Props) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(groups[0]?.key ?? null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [facings, setFacings] = useState<FacingFrames[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [problem, setProblem] = useState<string | null>(null);
+  const [noFrames, setNoFrames] = useState<boolean>(false);
   const [direction, setDirection] = useState(0);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(() => !prefersReducedMotion());
@@ -33,13 +34,9 @@ export function CreaturesTab({ groups }: Props) {
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
 
   const group = useMemo(
-    () => groups.find((entry) => entry.key === selectedKey) ?? groups[0] ?? null,
+    () => (selectedKey ? groups.find((entry) => entry.key === selectedKey) ?? null : null),
     [groups, selectedKey],
   );
-
-  useEffect(() => {
-    if (!selectedKey && groups[0]) setSelectedKey(groups[0].key);
-  }, [groups, selectedKey]);
 
   useEffect(() => {
     if (!group) {
@@ -56,7 +53,8 @@ export function CreaturesTab({ groups }: Props) {
       const results = await Promise.allSettled(
         group.facings.map(async (facing): Promise<FacingFrames> => {
           const refs = await fetchCardSetFrames(facing.stem);
-          return { direction: facing.direction, frames: await loadPngFrames(refs) };
+          const frames = await loadPngFrames(refs);
+          return { direction: facing.direction, frames: await maybeMergeTiles(frames) };
         }),
       );
       if (cancelled) return;
@@ -67,6 +65,7 @@ export function CreaturesTab({ groups }: Props) {
       const failed = results.find((result) => result.status === 'rejected');
       if (loaded.length === 0) {
         setStatus('error');
+        setNoFrames(true);
         setProblem(
           failed && failed.status === 'rejected'
             ? failed.reason instanceof Error
@@ -80,6 +79,7 @@ export function CreaturesTab({ groups }: Props) {
       setDirection(loaded[0]?.direction ?? 0);
       setStatus('ready');
       setPlaying(!prefersReducedMotion());
+      setNoFrames(false);
     })();
     return () => {
       cancelled = true;
@@ -208,11 +208,28 @@ export function CreaturesTab({ groups }: Props) {
 
       <section className="flex min-h-0 flex-col p-3">
         {!group ? (
-          <Empty title="No creature frames" body="The server lists no filled creature sets on this card." />
+          <Empty title="No creature animation selected" body="Pick a sequence on the left to see its frames." />
         ) : status === 'loading' ? (
           <Empty title={`Reading ${group.family} · ${group.sequence}`} body="Fetching its facings and their filled frames from the card." busy />
         ) : status === 'error' ? (
-          <Empty title="The frames did not load" body={problem ?? 'The card did not answer.'} />
+          noFrames ? (
+            <div className="flex min-h-[320px] flex-1 items-center justify-center border border-line bg-ink p-6">
+              <div className="max-w-[420px] text-center">
+                <p className="text-[10px] uppercase tracking-[0.16em] text-muted">No frames on the card</p>
+                <h3 className="mt-2 font-display text-[20px] leading-tight text-bone">
+                  {group.family} · {group.sequence}
+                </h3>
+                <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                  {group.facings.length} facing{group.facings.length === 1 ? '' : 's'} on the card, but none carry pixels.
+                </p>
+                <p className="mt-2 font-mono text-[10px] text-muted">
+                  {group.key}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <Empty title="The frames did not load" body={problem ?? 'The card did not answer.'} />
+          )
         ) : (
           <>
             <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">

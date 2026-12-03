@@ -464,12 +464,9 @@ export function BrowseScreen() {
         text={state.text}
         onText={(text) => dispatch({ type: 'text', text })}
         onChooseFolder={() => fileInput.current?.click()}
-        onChooseFiles={() => filesInput.current?.click()}
         onOpenNotes={() => setNotesOpen(true)}
         summary={summary}
         importing={catalog.importing}
-        frameCount={catalog.library ? libraryCounts(catalog.library).frames : null}
-        onChooseAssets={() => assetInput.current?.click()}
       />
 
       {/* The empty-pack card carries its own progress bar; do not stack a second one. */}
