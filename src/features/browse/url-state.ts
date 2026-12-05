@@ -5,7 +5,7 @@ import {
   type Sort,
 } from '@/catalog/protocol';
 
-const KINDS: Kind[] = ['creature', 'item', 'spell', 'animation'];
+const KINDS: Kind[] = ['creature', 'item', 'weapon', 'spell', 'animation'];
 
 const FILTER_PARAMS: { param: string; key: keyof Filters; numeric?: boolean }[] = [
   { param: 'class', key: 'classes' },

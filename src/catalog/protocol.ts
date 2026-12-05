@@ -1,6 +1,12 @@
 /** The single contract between the main thread and the catalog worker. */
 
-export type Kind = 'creature' | 'item' | 'spell' | 'animation';
+/**
+ * A lane in the ledger. `weapon` is a partition of `item`, not a separate record type: every
+ * weapon is an ITM row, so the catalog still stores it as kind 'item' and the query layer
+ * splits the two lanes by ITEMTYPE code. Doing it here rather than at import means a cached
+ * catalog gains the lane without a re-import or a schema bump.
+ */
+export type Kind = 'creature' | 'item' | 'weapon' | 'spell' | 'animation';
 
 export type Row = Record<string, string | number | null>;
 
@@ -34,6 +40,7 @@ export type Sort = { key: string; dir: 'asc' | 'desc' };
 export const DEFAULT_SORT: Record<Kind, Sort> = {
   creature: { key: 'name', dir: 'asc' },
   item: { key: 'name', dir: 'asc' },
+  weapon: { key: 'name', dir: 'asc' },
   spell: { key: 'name', dir: 'asc' },
   animation: { key: 'frames', dir: 'desc' },
 };

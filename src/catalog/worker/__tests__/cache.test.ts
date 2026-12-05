@@ -40,7 +40,7 @@ async function importedFixture() {
 describe('catalog cache round trip', () => {
   it('restores the exported image with the summary it was imported with', async () => {
     const { db, summary } = await importedFixture();
-    expect(summary.counts).toEqual({ creature: 1, item: 1, spell: 1, animation: 1 });
+    expect(summary.counts).toEqual({ creature: 1, item: 1, weapon: 0, spell: 1, animation: 1 });
     expect(summary.pack.extractorVersion).toBe('0.0.0-fixture');
     expect(summary.pack.manifestId).toBe(MANIFEST);
 

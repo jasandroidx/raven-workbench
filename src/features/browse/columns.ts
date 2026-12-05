@@ -186,7 +186,9 @@ const animationColumns: Column[] = [
 
 export const COLUMNS: Record<Kind, Column[]> = {
   creature: creatureColumns,
+  // Weapons are ITM rows, so they read through the item columns unchanged.
   item: itemColumns,
+  weapon: itemColumns,
   spell: spellColumns,
   animation: animationColumns,
 };

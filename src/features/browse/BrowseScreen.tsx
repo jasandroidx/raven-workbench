@@ -2,7 +2,6 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FolderOpen, Loader2, Volume2 } from 'lucide-react';
 import type { RecordResponse } from '@/catalog/client';
 import { libraryCounts } from '@/catalog/assets';
-import { WEAPON_TYPES } from '@/catalog/worker/labels';
 import {
   DEFAULT_SORT,
   EMPTY_FILTERS,
@@ -53,7 +52,6 @@ type Action =
   | { type: 'commit'; text: string }
   | { type: 'toggle'; key: keyof Filters; value: string | number }
   | { type: 'named'; value: Filters['named'] }
-  | { type: 'weapons' }
   | { type: 'clearFilters' }
   | { type: 'clearOne'; key: keyof Filters; value?: string | number }
   | { type: 'sort'; key: string }
@@ -109,14 +107,6 @@ function reducer(state: State, action: Action): State {
     }
     case 'named':
       return { ...state, filters: { ...state.filters, named: action.value } };
-    case 'weapons':
-      return {
-        ...state,
-        kind: 'item',
-        selected: null,
-        sort: DEFAULT_SORT.item,
-        filters: { ...EMPTY_FILTERS, itemTypes: WEAPON_TYPES },
-      };
     case 'clearFilters':
       return { ...state, filters: { ...EMPTY_FILTERS } };
     case 'clearOne': {
@@ -156,8 +146,6 @@ export function BrowseScreen() {
   const [showLoad, setShowLoad] = useState(false);
   /** Where the loaded pack came from, when the built server supplied it. */
   const [cardNote, setCardNote] = useState<string | null>(null);
-  /** Items whose ITEMTYPE.IDS code is a weapon; null until the count query answers. */
-  const [weaponCount, setWeaponCount] = useState<number | null>(null);
   /** Clips the server can see on a card; the generated samples are counted separately. */
   const [cardVoiceCount, setCardVoiceCount] = useState(0);
   /** Increments to ask the Forge to load the sample library. */
@@ -266,33 +254,6 @@ export function BrowseScreen() {
       cancelled = true;
     };
   }, []);
-
-  // The weapons lane is a filtered item query, so its count is asked for once per pack and
-  // shown in the rail; without a pack it stays unknown rather than a made-up zero.
-  useEffect(() => {
-    if (!summary) {
-      setWeaponCount(null);
-      return;
-    }
-    let cancelled = false;
-    query({
-      kind: 'item',
-      text: '',
-      filters: { ...EMPTY_FILTERS, itemTypes: WEAPON_TYPES },
-      sort: DEFAULT_SORT.item,
-      offset: 0,
-      limit: 1,
-    })
-      .then((response) => {
-        if (!cancelled && response) setWeaponCount(response.total);
-      })
-      .catch(() => {
-        if (!cancelled) setWeaponCount(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [summary, query]);
 
   useEffect(() => {
     if (!summary) return;
@@ -532,8 +493,6 @@ export function BrowseScreen() {
               summary={summary}
               frameCount={catalog.library ? libraryCounts(catalog.library).frames : null}
               onChooseAssets={() => assetInput.current?.click()}
-              weaponCount={weaponCount}
-              onWeapons={() => dispatch({ type: 'weapons' })}
               voiceCount={cardVoiceCount + SAMPLE_SOUNDS.length}
               onVoices={() => setVoicesOpen(true)}
               sampleAnimations={SAMPLE_SPRITES.length}

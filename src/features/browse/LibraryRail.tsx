@@ -10,9 +10,6 @@ type Props = {
   /** Frame sets indexed from the folders picked so far; null before any pick. */
   frameCount: number | null;
   onChooseAssets: () => void;
-  /** Items whose type code is a wielded weapon; null until the count query answers. */
-  weaponCount: number | null;
-  onWeapons: () => void;
   /** Card clips plus the generated sample voices, so this is never a dead zero. */
   voiceCount: number;
   onVoices: () => void;
@@ -25,6 +22,7 @@ type Props = {
 const ICONS: Record<Kind, typeof Hexagon> = {
   creature: Hexagon,
   item: Diamond,
+  weapon: Swords,
   spell: Sparkles,
   animation: Play,
 };
@@ -35,8 +33,6 @@ export function LibraryRail({
   summary,
   frameCount,
   onChooseAssets,
-  weaponCount,
-  onWeapons,
   voiceCount,
   onVoices,
   sampleAnimations,
@@ -45,7 +41,7 @@ export function LibraryRail({
 }: Props) {
   const counts = summary?.counts ?? null;
 
-  const row = (item: Kind, secondary = false) => {
+  const row = (item: Kind, secondary = false, hint?: string) => {
     const Icon = ICONS[item];
     const active = item === kind;
     const base = counts ? counts[item] : null;
@@ -55,6 +51,7 @@ export function LibraryRail({
         key={item}
         type="button"
         onClick={() => onKind(item)}
+        title={hint}
         aria-current={active ? 'true' : undefined}
         className={cn(
           'flex h-10 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] transition-colors',
@@ -109,14 +106,7 @@ export function LibraryRail({
       <div className="space-y-0.5">
         {row('creature')}
         {row('item')}
-        {extra({
-          label: 'Weapons',
-          icon: Swords,
-          count: weaponCount,
-          onClick: onWeapons,
-          testId: 'library-weapons',
-          hint: 'Items whose ITEMTYPE.IDS code is a wielded weapon',
-        })}
+        {row('weapon', false, 'Wielded weapons only. Every weapon is an .itm row, so the items lane excludes them.')}
         {row('spell')}
       </div>
       <div className="my-2 border-t border-line" />

@@ -36,9 +36,12 @@ describe.skipIf(!available)('real extraction', () => {
 
       const summary = await importPack(db, files, () => undefined);
 
+      // Weapons are stored as items and split into their own lane at query time, so the two
+      // counts add up to the 1,990 ITM rows the extraction holds.
       expect(summary.counts).toEqual({
         creature: 3195,
-        item: 1990,
+        item: 1553,
+        weapon: 437,
         spell: 981,
         animation: 827,
       });

@@ -1,5 +1,6 @@
 /** The summary the Data notes panel renders. It has no prose counts of its own. */
 import type { ImportSummary, Kind } from '../protocol';
+import { WEAPON_TYPES } from './labels';
 import type { ParsedPack, Role } from './parse';
 import type { SqlDb } from './sqlite';
 
@@ -37,6 +38,23 @@ export function buildSummary(input: SummaryInput): ImportSummary {
   for (const kind of KINDS) {
     counts[kind] = number(db.value('SELECT COUNT(*) AS n FROM resource WHERE kind = ?', [kind]));
   }
+  // Weapons are stored as items and split by ITEMTYPE code at query time, so the two rail
+  // counts are computed on the same partition the lanes use.
+  const weaponPlaceholders = WEAPON_TYPES.map(() => '?').join(', ');
+  counts.weapon = number(
+    db.value(
+      `SELECT COUNT(*) AS n FROM resource r JOIN item t ON t.id = r.id
+         WHERE t.type_code IN (${weaponPlaceholders})`,
+      WEAPON_TYPES,
+    ),
+  );
+  counts.item = number(
+    db.value(
+      `SELECT COUNT(*) AS n FROM resource r JOIN item t ON t.id = r.id
+         WHERE (t.type_code IS NULL OR t.type_code NOT IN (${weaponPlaceholders}))`,
+      WEAPON_TYPES,
+    ),
+  );
 
   // Joined on the manifest's source file, which is the only column that meets the item
   // resrefs: `resref` is the BAM name and matches 21 rows, `source` matches 1,112.

@@ -45,6 +45,7 @@ export function isUnnamed(row: Recordish): boolean {
 export const KIND_LABEL: Record<Kind, string> = {
   creature: 'Creature',
   item: 'Item',
+  weapon: 'Weapon',
   spell: 'Spell',
   animation: 'Animation',
 };
@@ -52,6 +53,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 export const KIND_PLURAL: Record<Kind, string> = {
   creature: 'creatures',
   item: 'items',
+  weapon: 'weapons',
   spell: 'spells',
   animation: 'animations',
 };
@@ -59,6 +61,8 @@ export const KIND_PLURAL: Record<Kind, string> = {
 export const KIND_EXTENSION: Record<Kind, string> = {
   creature: 'CRE',
   item: 'ITM',
+  // A weapon is written to disk as an ordinary .itm; the lane is a view, not a file type.
+  weapon: 'ITM',
   spell: 'SPL',
   animation: 'BAM',
 };

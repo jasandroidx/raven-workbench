@@ -16,10 +16,12 @@ import { pickInventoryFrame } from './iconFrame';
 import { importPack } from './import';
 import {
   buildPredicate,
+  combine,
   countSql,
   facetSql,
   facetSpecs,
   iconSql,
+  kindPartition,
   nameCountSql,
   namedFacetSql,
   recordSql,
@@ -205,15 +207,18 @@ function handleQuery(request: QueryRequest): void {
   let mode: 'fts' | 'trigram' = 'fts';
   let triToken: string | null = null;
 
+  // Every count, page and facet carries the lane split, so the item and weapon lanes can
+  // never share a row.
+  const partition = kindPartition(request.kind);
   const whereFor = (omit?: Parameters<typeof buildPredicate>[2]): Predicate => {
     if (mode === 'trigram' && triToken) {
       const base = buildPredicate('', request.filters, omit);
       const where = base.binds.length
         ? `r.id IN (SELECT rowid FROM resource_tri WHERE resource_tri MATCH ?) AND ${base.where}`
         : 'r.id IN (SELECT rowid FROM resource_tri WHERE resource_tri MATCH ?)';
-      return { where, binds: [triToken, ...base.binds] };
+      return combine({ where, binds: [triToken, ...base.binds] }, partition);
     }
-    return buildPredicate(request.text, request.filters, omit);
+    return combine(buildPredicate(request.text, request.filters, omit), partition);
   };
 
   let predicate = whereFor();
@@ -286,14 +291,24 @@ function ensureTrigram(database: SqlDb): void {
 
 function handleRecord(kind: Kind, resref: string): void {
   const database = requireDb();
-  const resource = database.select(recordSql(kind), [kind, resref])[0];
+  // A weapon is stored as kind 'item'; the lane only decides which rows the record can come
+  // from, so the resource lookup still names the stored kind.
+  const storedKind = kind === 'weapon' ? 'item' : kind;
+  const partition = kindPartition(kind);
+  const resource = database.select(recordSql(kind, partition.where), [
+    storedKind,
+    resref,
+    ...partition.binds,
+  ])[0];
   if (!resource) {
     throw new CatalogError('bad-request', `No ${kind} named ${resref} in this pack.`);
   }
-  const nameCount = Number(database.value(nameCountSql(), [kind, kind, resref]) ?? 1);
+  const nameCount = Number(
+    database.value(nameCountSql(), [storedKind, storedKind, resref]) ?? 1,
+  );
   // The manifest draws items and spells; creatures have no plate image in this extraction.
   const icon =
-    kind === 'item'
+    storedKind === 'item'
       ? pickInventoryFrame(readIcons(database, resref, 'item-inventory'))
       : kind === 'spell'
         ? (readIcons(database, resref, 'spell')[0] ?? null)

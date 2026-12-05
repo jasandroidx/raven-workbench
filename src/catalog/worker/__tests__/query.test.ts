@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_FILTERS, type Filters } from '../../protocol';
-import { buildPredicate, facetSpecs, orderBy, resolveSort } from '../query';
+import { WEAPON_TYPES } from '../labels';
+import { buildPredicate, facetSpecs, kindPartition, orderBy, resolveSort } from '../query';
 import { analyzeQuery, likePattern, longestToken } from '../search';
 
 const filters = (patch: Partial<Filters> = {}): Filters => ({ ...EMPTY_FILTERS, ...patch });
@@ -44,6 +45,28 @@ describe('predicate builder', () => {
     const short = buildPredicate('gr', filters());
     expect(short.where).toContain('r.name LIKE ?');
     expect(short.binds).toEqual(['%gr%', '%gr%']);
+  });
+});
+
+describe('lane partition', () => {
+  it('splits items and weapons so no row lands in both', () => {
+    const placeholders = WEAPON_TYPES.map(() => '?').join(', ');
+    const weapons = kindPartition('weapon');
+    const items = kindPartition('item');
+
+    expect(weapons.where).toBe(`t.type_code IN (${placeholders})`);
+    expect(weapons.binds).toEqual(WEAPON_TYPES);
+    // An item with no type code is not a weapon, so it must stay in the items lane rather
+    // than falling out of both (a bare NOT IN drops NULL rows).
+    expect(items.where).toContain('t.type_code IS NULL');
+    expect(items.where).toContain('NOT IN');
+    expect(items.binds).toEqual(WEAPON_TYPES);
+  });
+
+  it('leaves the other kinds unpartitioned', () => {
+    for (const kind of ['creature', 'spell', 'animation'] as const) {
+      expect(kindPartition(kind)).toEqual({ where: '1 = 1', binds: [] });
+    }
   });
 });
 

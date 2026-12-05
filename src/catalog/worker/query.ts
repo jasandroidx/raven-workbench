@@ -3,6 +3,7 @@
  * the only strings concatenated are fixed column names from these tables.
  */
 import { DEFAULT_SORT, type Filters, type Kind, type Sort } from '../protocol';
+import { WEAPON_TYPES } from './labels';
 import { analyzeQuery, likePattern, prefixPattern } from './search';
 
 export { DEFAULT_SORT };
@@ -14,6 +15,8 @@ export type FacetKey = keyof Filters;
 export const KIND_TABLE: Record<Kind, string> = {
   creature: 'creature',
   item: 'item',
+  // Both lanes read the item table; kindPartition() keeps their rows disjoint.
+  weapon: 'item',
   spell: 'spell',
   animation: 'animation',
 };
@@ -23,12 +26,15 @@ export const KIND_TABLE: Record<Kind, string> = {
  * list path never ships raw_json, effects or the other 30 creature fields through
  * structured clone — that payload, not SQL, was the slow part of a 3,195-row query.
  */
+const ITEM_LIST = `r.id, r.resref, r.name, t.type_code, t.type_label,
+    t.price, t.stack, t.weight, t.enchant, t.damage_dice`;
+
 export const LIST_SELECT: Record<Kind, string> = {
   creature: `r.id, r.resref, r.name,
     t.class_label, t.race_label, t.alignment_label,
     t.hp, t.ac, t.thac0, t.attacks, t.xp, t.level1`,
-  item: `r.id, r.resref, r.name, t.type_code, t.type_label,
-    t.price, t.stack, t.weight, t.enchant, t.damage_dice`,
+  item: ITEM_LIST,
+  weapon: ITEM_LIST,
   spell: `r.id, r.resref, r.name, t.spell_type, t.type_label,
     t.school, t.school_label, t.spell_level, t.cast_time, t.cast_range, t.effect_count`,
   animation: `r.id, r.resref, t.frames, t.cycles, t.source_label, t.extension_label`,
@@ -38,6 +44,11 @@ export const LIST_SELECT: Record<Kind, string> = {
  * The fields the inspector draws, fetched only when a row is selected. Nothing else is
  * selected: an unused column here is payload through structured clone for no reader.
  */
+const ITEM_RECORD = `r.id, r.resref, r.name, t.type_code, t.type_label,
+    t.price, t.stack, t.weight, t.enchant,
+    t.damage_dice, t.damage_type, t.damage_thac0, t.damage_speed,
+    t.damage_range, t.damage_attacks`;
+
 export const RECORD_SELECT: Record<Kind, string> = {
   creature: `r.id, r.resref, r.name,
     t.class_label, t.race_label, t.alignment_label,
@@ -47,10 +58,8 @@ export const RECORD_SELECT: Record<Kind, string> = {
     t.res_fire, t.res_cold, t.res_elec, t.res_acid, t.res_magic,
     t.res_slash, t.res_crush, t.res_pierce, t.res_missile,
     t.ea, t.general, t.specific, t.gender, t.kit, t.deathvar, t.dialog, t.script`,
-  item: `r.id, r.resref, r.name, t.type_code, t.type_label,
-    t.price, t.stack, t.weight, t.enchant,
-    t.damage_dice, t.damage_type, t.damage_thac0, t.damage_speed,
-    t.damage_range, t.damage_attacks`,
+  item: ITEM_RECORD,
+  weapon: ITEM_RECORD,
   spell: `r.id, r.resref, r.name, t.spell_type, t.type_label,
     t.school, t.school_label, t.spell_level, t.cast_time, t.cast_range,
     t.effect_count, t.effects_json`,
@@ -60,6 +69,15 @@ export const RECORD_SELECT: Record<Kind, string> = {
 const NAME_SORT = 'COALESCE(r.name, r.resref) COLLATE NOCASE';
 
 /** Only these sort keys reach SQL; anything else falls back to the default. */
+const ITEM_SORT: Record<string, string> = {
+  name: NAME_SORT,
+  resref: 'r.resref',
+  type: 't.type_code',
+  enchant: 't.enchant',
+  weight: 't.weight',
+  price: 't.price',
+};
+
 export const SORT_KEYS: Record<Kind, Record<string, string>> = {
   creature: {
     name: NAME_SORT,
@@ -71,14 +89,8 @@ export const SORT_KEYS: Record<Kind, Record<string, string>> = {
     level: 't.level1',
     attacks: 't.attacks',
   },
-  item: {
-    name: NAME_SORT,
-    resref: 'r.resref',
-    type: 't.type_code',
-    enchant: 't.enchant',
-    weight: 't.weight',
-    price: 't.price',
-  },
+  item: ITEM_SORT,
+  weapon: ITEM_SORT,
   spell: {
     name: NAME_SORT,
     resref: 'r.resref',
@@ -118,6 +130,30 @@ const FILTER_COLUMNS: Partial<Record<FacetKey, { column: string; numeric?: boole
   schools: { column: 't.school', numeric: true },
   spellLevels: { column: 't.spell_level', numeric: true },
 };
+
+/**
+ * The lane split. Weapons are the item rows whose ITEMTYPE code is a wielded weapon
+ * (ammunition is deliberately not one — see WEAPON_TYPES), and the items lane is everything
+ * else. Applied to every count, page and facet, so the two lanes can never overlap or leave
+ * a row in neither.
+ */
+export function kindPartition(kind: Kind): Predicate {
+  if (kind !== 'item' && kind !== 'weapon') return { where: '1 = 1', binds: [] };
+  const placeholders = WEAPON_TYPES.map(() => '?').join(', ');
+  if (kind === 'weapon') {
+    return { where: `t.type_code IN (${placeholders})`, binds: [...WEAPON_TYPES] };
+  }
+  // A row with no type code is not a weapon, so it stays with the items.
+  return {
+    where: `(t.type_code IS NULL OR t.type_code NOT IN (${placeholders}))`,
+    binds: [...WEAPON_TYPES],
+  };
+}
+
+/** `a AND b`, binds in the order the placeholders appear. */
+export function combine(a: Predicate, b: Predicate): Predicate {
+  return { where: `${a.where} AND ${b.where}`, binds: [...a.binds, ...b.binds] };
+}
 
 export function buildPredicate(
   text: string,
@@ -174,6 +210,7 @@ export function facetSpecs(kind: Kind): FacetSpec[] {
         { key: 'alignments', value: 't.alignment', label: 't.alignment_label' },
       ];
     case 'item':
+    case 'weapon':
       return [
         { key: 'itemTypes', value: 't.type_code', label: 't.type_label' },
         {
@@ -224,10 +261,10 @@ export function rowsSql(kind: Kind, where: string, sort: Sort): string {
     LIMIT ? OFFSET ?`;
 }
 
-export function recordSql(kind: Kind): string {
+export function recordSql(kind: Kind, extraWhere = '1 = 1'): string {
   return `SELECT ${RECORD_SELECT[kind]}
     FROM resource r JOIN ${KIND_TABLE[kind]} t ON t.id = r.id
-    WHERE r.kind = ? AND r.resref = ? COLLATE NOCASE
+    WHERE r.kind = ? AND r.resref = ? COLLATE NOCASE AND ${extraWhere}
     LIMIT 1`;
 }
 
