@@ -86,6 +86,8 @@ spellbook icon, completion sound and exclusion flags — beside its icon, its ca
 its voice. **Export SPL** writes a patched copy of the original bytes and only rewrites fields
 that actually changed, so a level edit changes one byte; extended headers, feature blocks,
 unused resref padding and every byte the editor does not understand survive the export.
+A patched copy is a **workbench artifact, not a shippable asset** — the shipping rule is
+in the game's `docs/asset-sources.md`.
 
 ### Sample library
 
