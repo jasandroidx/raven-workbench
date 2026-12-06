@@ -1,5 +1,5 @@
 /**
- * BAM playback: the card's 84 real BAM v1 strips, decoded in the page by `src/formats/bam.ts`.
+ * BAM playback: the card's BAM and BAMC strips, decoded in the page by `src/formats/bam.ts`.
  *
  * A cycle is a sequence of frame indices; the files store cycles sequence-major, nine
  * facings per sequence, so the facing buttons are real cycles, not a transformed frame.
@@ -18,12 +18,16 @@ import { cn } from '@/lib/utils';
 
 type Props = { bams: CardBam[] };
 
+/** The card holds 10,918 strips; mounting a button for each blocks the main thread for seconds. */
+const VISIBLE_LIMIT = 300;
+
 export function BamTab({ bams }: Props) {
   // Nothing is selected until the visitor picks one. The first name in the list is arbitrary
-  // — on the real card it is "0202A.bam", a 9-frame cutscene strip, which then plays on loop
-  // as if it were the point of the screen.
+  // — on the real card it is "0202A.bam", a 9-frame BAMC strip, which then played on loop as
+  // if it were the point of the screen.
   const [name, setName] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const [visible, setVisible] = useState(VISIBLE_LIMIT);
   const [bam, setBam] = useState<Bam | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,9 +45,7 @@ export function BamTab({ bams }: Props) {
     () => (name ? bams.find((item) => item.name === name) ?? null : null),
     [bams, name],
   );
-  // The card holds 10,918 strips; mounting a button for each one blocks the main thread for
-  // seconds. Render a window and let the filter reach the rest.
-  const VISIBLE_LIMIT = 300;
+  useEffect(() => setVisible(VISIBLE_LIMIT), [filter, bams]);
   const sequences = useMemo(() => (bam ? bamSequences(bam.cycles) : []), [bam]);
   const sequence = sequences[sequenceIndex] ?? sequences[0] ?? null;
   const available = useMemo(
@@ -174,7 +176,7 @@ export function BamTab({ bams }: Props) {
               {bams.length === 0 ? 'The card lists no BAM.' : 'No BAM matches this filter.'}
             </p>
           ) : (
-            matches.slice(0, VISIBLE_LIMIT).map((item) => (
+            matches.slice(0, visible).map((item) => (
               <button
                 key={item.path}
                 type="button"
@@ -197,8 +199,17 @@ export function BamTab({ bams }: Props) {
         </div>
         <p className="shrink-0 border-t border-line px-3 py-2 font-mono text-[9px] text-muted">
           {matches.length > VISIBLE_LIMIT
-            ? `Showing ${VISIBLE_LIMIT} of ${matches.length} matches — type to narrow`
+            ? `Showing ${Math.min(visible, matches.length)} of ${matches.length} matches`
             : `${matches.length} of ${bams.length} BAMs`}
+          {visible < matches.length && (
+            <button
+              type="button"
+              onClick={() => setVisible((count) => count + VISIBLE_LIMIT)}
+              className="mt-1 block font-mono text-[9px] text-brass underline hover:text-bone"
+            >
+              Show {Math.min(VISIBLE_LIMIT, matches.length - visible)} more
+            </button>
+          )}
           <span className="mt-0.5 block text-muted/70">
             Frames, cycles and versions are read from each file’s header.
           </span>

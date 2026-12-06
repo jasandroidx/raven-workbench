@@ -19,8 +19,14 @@ import {
   type CardSpl,
   type CardWav,
 } from '@/features/forge/card';
-import { usePlayback, prefersReducedMotion } from '@/features/bench/FramePlayer';
-import { bamSequences, facingAt, preferredCastBam, preferredCastSound, stepFacing } from './facings';
+import { usePlayback } from '@/features/bench/FramePlayer';
+import {
+  bamSequences,
+  facingAt,
+  isCastBam,
+  preferredCastSound,
+  stepFacing,
+} from './facings';
 import { loadBamFrames, loadCardSound, type PlayFrame } from './media';
 import { Facings, Stage, ZoomControls } from './Stage';
 import { Transport } from './Transport';
@@ -47,12 +53,10 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
   const [factsProblem, setFactsProblem] = useState<string | null>(null);
 
   // Only the card's `CA` strips are cast animations. Falling back to every BAM put the whole
-  // 10,918-strip library in the dropdown and auto-played the first one ("0202A.bam", a
-  // cutscene) as though it were this spell's cast art.
-  const castBams = useMemo(() => bams.filter((entry) => /ca\.bam$/i.test(entry.name)), [bams]);
-  const [castBamName, setCastBamName] = useState<string | null>(
-    preferredCastBam(bams)?.name ?? null,
-  );
+  // 10,918-strip library in the dropdown and auto-played the first one ("0202A.bam", a 9-frame
+  // BAMC animation) as though it were this spell's cast art. Nothing is picked until asked.
+  const castBams = useMemo(() => bams.filter((entry) => isCastBam(entry.name)), [bams]);
+  const [castBamName, setCastBamName] = useState<string | null>(null);
   const [castSoundName, setCastSoundName] = useState<string | null>(
     preferredCastSound(wavs)?.name ?? null,
   );
@@ -65,7 +69,8 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
   const [frames, setFrames] = useState<PlayFrame[]>([]);
   const [framesLoading, setFramesLoading] = useState(false);
   const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(() => !prefersReducedMotion());
+  // Paused until the visitor presses Cast; opening the tab must not start an animation.
+  const [playing, setPlaying] = useState(false);
   const [fps, setFps] = useState(12);
   const [loop, setLoop] = useState(true);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
@@ -83,7 +88,7 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
   const displayName = names.get(resref) ?? resref;
 
   const castEntry = useMemo(
-    () => castBams.find((item) => item.name === castBamName) ?? castBams[0] ?? null,
+    () => (castBamName ? castBams.find((item) => item.name === castBamName) ?? null : null),
     [castBams, castBamName],
   );
   const sounds = wavs;
@@ -144,7 +149,7 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
         const decoded = await decodeBamAsync(new Uint8Array(await file.arrayBuffer()));
         if (!cancelled) {
           setBam(decoded);
-          setPlaying(!prefersReducedMotion());
+          setPlaying(false);
         }
       } catch (error) {
         if (!cancelled) setBamProblem(error instanceof Error ? error.message : String(error));
@@ -352,8 +357,17 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="flex min-h-0 flex-col">
-            {bamLoading ? (
-              <Empty title="Reading the cast strip" body={castEntry?.name ?? ''} busy />
+            {!castEntry ? (
+              <Empty
+                title="Pick a cast strip"
+                body={
+                  castBams.length === 0
+                    ? 'The card lists no CA cast strip.'
+                    : 'Choose one under Cast attachments on the right; nothing plays until you do.'
+                }
+              />
+            ) : bamLoading ? (
+              <Empty title="Reading the cast strip" body={castEntry.name} busy />
             ) : bamProblem ? (
               <Empty title="The cast animation did not decode" body={bamProblem} />
             ) : (
@@ -375,7 +389,7 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
               <button
                 type="button"
                 onClick={cast}
-                disabled={!soundReady || frames.length === 0}
+                disabled={!castEntry || !soundReady || frames.length === 0}
                 className="inline-flex items-center gap-1.5 rounded-sm border border-brass bg-raised px-3 py-1.5 text-[11px] text-bone hover:bg-brass/15 disabled:opacity-40"
               >
                 {casting ? <Volume2 size={13} aria-hidden /> : <VolumeX size={13} aria-hidden />}
@@ -481,8 +495,10 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
                   }}
                   className="mt-0.5 h-7 w-full rounded-sm border border-line bg-ink px-1 text-[10px] text-bone focus:border-brass focus:outline-none"
                 >
-                  {castBams.length === 0 && (
+                  {castBams.length === 0 ? (
                     <option value="">No cast animation on the card</option>
+                  ) : (
+                    <option value="">Pick a cast strip</option>
                   )}
                   {castBams.map((item) => (
                     <option key={item.path} value={item.name}>

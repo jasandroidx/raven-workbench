@@ -1,8 +1,8 @@
 /**
  * The sound viewer: every WAV and WAVC the card ships, decoded in the page.
  *
- * `sounds/` is 298 creature and NPC clips; the browser's own decoder cannot read Interplay
- * ACM, so the repo's decoder (`src/formats/acm.ts`) does it. The waveform is drawn from the
+ * `sounds/` on the current card is 8,059 WAV/WAVC clips; the browser's own decoder cannot read
+ * Interplay ACM, so the repo's decoder (`src/formats/acm.ts`) does it. The waveform is drawn from the
  * decoded samples, not a pre-rendered image.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,13 +16,18 @@ import { cn } from '@/lib/utils';
 
 const BUCKETS = 240;
 
+/** 8,059 rows each become a button; mount a window and let the filter reach the rest. */
+const VISIBLE_LIMIT = 300;
+
 type Props = { wavs: CardWav[] };
 
 type Loaded = { audio: DecodedAudio; bytes: Uint8Array };
 
 export function SoundTab({ wavs }: Props) {
-  const [selected, setSelected] = useState<string | null>(wavs[0]?.name ?? null);
+  // No clip is decoded on open: that fetched a file nobody asked for and stalled the tab.
+  const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const [visible, setVisible] = useState(VISIBLE_LIMIT);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -32,11 +37,11 @@ export function SoundTab({ wavs }: Props) {
   const startedAt = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  const entry = useMemo(() => wavs.find((item) => item.name === selected) ?? wavs[0] ?? null, [wavs, selected]);
-
-  useEffect(() => {
-    if (!selected && wavs[0]) setSelected(wavs[0].name);
-  }, [wavs, selected]);
+  const entry = useMemo(
+    () => (selected ? wavs.find((item) => item.name === selected) ?? null : null),
+    [wavs, selected],
+  );
+  useEffect(() => setVisible(VISIBLE_LIMIT), [filter, wavs]);
 
   useEffect(() => {
     if (!entry) {
@@ -180,7 +185,7 @@ export function SoundTab({ wavs }: Props) {
               {wavs.length === 0 ? 'The card lists no sound files.' : 'No clip matches this filter.'}
             </p>
           ) : (
-            matches.map((item) => (
+            matches.slice(0, visible).map((item) => (
               <button
                 key={item.path}
                 type="button"
@@ -202,7 +207,18 @@ export function SoundTab({ wavs }: Props) {
           )}
         </div>
         <p className="shrink-0 border-t border-line px-3 py-2 font-mono text-[9px] text-muted">
-          {matches.length} of {wavs.length} clips
+          {matches.length > VISIBLE_LIMIT
+            ? `Showing ${Math.min(visible, matches.length)} of ${matches.length} matches`
+            : `${matches.length} of ${wavs.length} clips`}
+          {visible < matches.length && (
+            <button
+              type="button"
+              onClick={() => setVisible((count) => count + VISIBLE_LIMIT)}
+              className="mt-1 block font-mono text-[9px] text-brass underline hover:text-bone"
+            >
+              Show {Math.min(VISIBLE_LIMIT, matches.length - visible)} more
+            </button>
+          )}
         </p>
       </aside>
 
@@ -218,7 +234,19 @@ export function SoundTab({ wavs }: Props) {
           )}
         </div>
 
-        {loading ? (
+        {!entry ? (
+          <div className="flex min-h-[320px] flex-1 items-center justify-center border border-line bg-ink p-6">
+            <div className="max-w-[420px] text-center">
+              <p className="text-[10px] uppercase tracking-[0.16em] text-muted">Sound</p>
+              <h3 className="mt-2 font-display text-[22px] leading-tight text-bone">Pick a clip</h3>
+              <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                {wavs.length === 0
+                  ? 'The card lists no sound files.'
+                  : `The card lists ${wavs.length.toLocaleString('en-US')} clips. Choose one on the left; nothing plays until you do.`}
+              </p>
+            </div>
+          </div>
+        ) : loading ? (
           <div className="flex min-h-[320px] flex-1 items-center justify-center gap-2 border border-line bg-ink font-mono text-[11px] text-muted">
             <Loader2 size={14} className="animate-spin text-brass" aria-hidden />
             Decoding {entry?.name}…

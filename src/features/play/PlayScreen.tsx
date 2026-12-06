@@ -1,9 +1,9 @@
 /**
  * Play: the animation bench and the sound viewer, reading the card the server already serves.
  *
- * Four tabs, one local library: creature facings decoded from the card's PNG sets, the 84 real
- * BAM strips decoded by this repo's BAM decoder, spells beside their own `.spl` facts, and the
- * card's WAV/WAVC clips. Nothing is uploaded; no service is called.
+ * Four tabs, one local library: creature facings decoded from the card's PNG sets, the card's
+ * BAM/BAMC strips decoded by this repo's BAM decoder, spells beside their own `.spl` facts, and
+ * the card's WAV/WAVC clips. Nothing is uploaded; no service is called.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { HardDrive, Loader2, Music, Sparkles, Swords, Wand2 } from 'lucide-react';

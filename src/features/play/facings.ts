@@ -139,9 +139,14 @@ export function findCardSpl<T extends NamedRef>(resref: string, spls: T[]): T | 
   return spls.find((entry) => entry.name.toLowerCase() === wanted) ?? null;
 }
 
+/** The card's cast strips end in `CA`. One predicate, so the filter and the picker cannot drift. */
+export function isCastBam(name: string): boolean {
+  return /ca\.bam$/i.test(name);
+}
+
 /** A cast animation, when the card ships one: the `CA` strip is the cast sequence. */
 export function preferredCastBam<T extends NamedRef>(bams: T[]): T | null {
-  return bams.find((entry) => /ca\.bam$/i.test(entry.name)) ?? null;
+  return bams.find((entry) => isCastBam(entry.name)) ?? null;
 }
 
 /**
