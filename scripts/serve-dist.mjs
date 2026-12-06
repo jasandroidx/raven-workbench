@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { constants, inflateSync } from 'node:zlib';
-import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -191,6 +191,10 @@ function rootsFor(card) {
 function assignRoots(card) {
   const roots = rootsFor(card);
   packDir = roots.pack;
+  // The index is written beside the pack so a restart can answer before the scan finishes.
+  // Its signature travels with it; a changed card invalidates it for free.
+  indexCachePath = packDir ? path.join(path.dirname(packDir), '.raven-index.json') : null;
+  indexCache = null;
   iconDir = roots.icons;
   bamDirs = roots.bams;
   wavDirs = roots.wavs;
@@ -284,12 +288,15 @@ async function fileBytes(file, length) {
 
 /** Read just the header a listing needs: BAM magic/version/counts, or a WAV magic. */
 async function bamFacts(file, size) {
-  const head = await fileBytes(file, 20);
+  // One open carries the header and, for BAMC, the compressed stream's first frames: at
+  // 10,245 files the second open was half the cold scan. 512 bytes is enough — every one of
+  // 200 sampled files inflated past the 12-byte header from 256, and the read is the cost.
+  const head = await fileBytes(file, 512);
   const signature = head.subarray(0, 4).toString('latin1');
   // BAMC is zlib-compressed BAM: 'BAMC', 'V1  ', the uncompressed size, then the stream.
   // CD1's 9,441 creature animations and CD2's 827 are all BAMC, and returning null for
   // them kept the whole card out of the library — the decoder reads them, the index did not.
-  if (signature === 'BAMC') return bamcFacts(file, size, head);
+  if (signature === 'BAMC') return bamcFacts(head, size);
   if (signature !== 'BAM ') return null;
   const version = head.subarray(4, 8).toString('latin1').trim();
   if (version !== 'V1' && version !== 'V2') return null;
@@ -303,14 +310,13 @@ async function bamFacts(file, size) {
   };
 }
 
-async function bamcFacts(file, size, head) {
+function bamcFacts(head, size) {
   if (head.length < 12) return null;
   const declared = head.readUInt32LE(8);
   // Inflating the whole file for a listing would double the work; a 4 KiB slice with
   // Z_SYNC_FLUSH yields the first frames, which is all the header needs.
   try {
-    const chunk = await fileBytes(file, 4096);
-    const raw = inflateSync(chunk.subarray(12), { finishFlush: constants.Z_SYNC_FLUSH });
+    const raw = inflateSync(head.subarray(12), { finishFlush: constants.Z_SYNC_FLUSH });
     const startsWithSignature = raw.length >= 12 && raw.subarray(0, 4).toString('latin1') === 'BAM ';
     const startsWithVersion = raw.length >= 8 && raw.subarray(0, 4).toString('latin1') === 'V1  ';
     if (startsWithSignature) {
@@ -386,6 +392,7 @@ const LIST_LIMIT = (() => {
  * under-reported on a large extraction.
  */
 let indexCache = null;
+let indexCachePath = null;
 let indexBuild = null;
 /** Chosen preview frame per card index snapshot and stem; null means "no filled frame". */
 const thumbCache = new WeakMap();
@@ -424,6 +431,26 @@ async function refreshCardRoot() {
  * added, removed or renamed, and an unmounted card has no stat at all; both are what a swap
  * or an unplug looks like. Reading the tree itself would cost the scan this exists to avoid.
  */
+function readIndexCache(signature) {
+  return readFile(indexCachePath, 'utf8')
+    .then((raw) => {
+      const parsed = JSON.parse(raw);
+      if (parsed?.signature !== signature || !parsed.index) return null;
+      indexCache = parsed.index;
+      return indexCache;
+    })
+    .catch(() => null);
+}
+
+async function writeIndexCache(value) {
+  if (!indexCachePath) return;
+  try {
+    await writeFile(indexCachePath, JSON.stringify({ signature: value.signature, index: value }));
+  } catch {
+    // A read-only card still serves; it just pays the scan on every start.
+  }
+}
+
 async function rootsSignature() {
   await refreshCardRoot();
   const parts = [];
@@ -645,12 +672,17 @@ async function currentIndex() {
   for (let attempt = 0; attempt < MAX_INDEX_ATTEMPTS; attempt += 1) {
     const signature = await rootsSignature();
     if (indexCache && indexCache.signature === signature) return indexCache;
+    if (!indexCache && indexCachePath) {
+      const restored = await readIndexCache(signature);
+      if (restored) return restored;
+    }
     if (!indexBuild || indexBuild.signature !== signature) {
       const build = { signature, promise: buildIndex(signature) };
       indexBuild = build;
       void build.promise
         .then((value) => {
           if (indexBuild === build) indexCache = value;
+          void writeIndexCache(value);
         })
         .catch(() => {})
         .finally(() => {
