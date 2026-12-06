@@ -81,7 +81,11 @@ MAGIC_EXT = [
     # SoA ships most of its sounds compressed; the app decodes WAVC itself.
     (b"WAVC", "wavc"),
     (b"2DA ", "2da"), (b"IDS ", "ids"), (b"DLG ", "dlg"), (b"ITM ", "itm"),
-    (b"SPL ", "spl"), (b"CRE ", "cre"), (b"BMP ", "bmp"), (b"MOS ", "mos"),
+    (b"SPL ", "spl"), (b"CRE ", "cre"),
+    # BMP and MOS have no four-byte signature: a bitmap starts "BM" then its size,
+    # and a compressed MOS starts "MOSC". The old "BMP "/"MOS " entries could never
+    # match, so both types were only ever named by the KEY's fallback.
+    (b"BM", "bmp"), (b"MOSC", "mos"), (b"MOS ", "mos"),
     # Projectiles live in Project.bif and the KEY types them 0x3FD, a code the old
     # table did not map -- so 145 of them were skipped as "t0x3fd" without a word.
     (b"PRO ", "pro"), (b"VVC ", "vvc"), (b"EFF ", "eff"), (b"STO ", "sto"),
@@ -93,12 +97,17 @@ MAGIC_EXT = [
 ]
 
 
-def sniff_ext(data, offset, fallback):
+def magic_ext(data, offset):
+    """Type named by the payload's own bytes, or None when the magic is unknown."""
     head = data[offset:offset + 4]
     for magic, ext in MAGIC_EXT:
-        if head == magic:
+        if head.startswith(magic):
             return ext
-    return fallback
+    return None
+
+
+def sniff_ext(data, offset, fallback):
+    return magic_ext(data, offset) or fallback
 
 
 def die(message):
@@ -318,6 +327,9 @@ def main():
 
     out_root = os.path.join(staging, "extracted")
     counts = collections.Counter()
+    # Files with no known magic get their type from the KEY. That is how ten movies
+    # were once named .bam, so the number is printed rather than left invisible.
+    key_named = collections.Counter()
     loose = sweep_loose(staging, out_root)
     skipped_types = collections.Counter()
     for resref, typ, locator in resources:
@@ -331,7 +343,10 @@ def main():
             skipped_types[EXT.get(typ, f"t{typ:04x}")] += 1
             continue
         offset, size, _ftyp = found
-        ext = sniff_ext(data, offset, EXT.get(typ, f"t{typ:04x}"))
+        sniffed = magic_ext(data, offset)
+        ext = sniffed or EXT.get(typ, f"t{typ:04x}")
+        if sniffed is None:
+            key_named[ext] += 1
         if ext not in wanted:
             skipped_types[ext] += 1
             continue
@@ -352,6 +367,9 @@ def main():
     if skipped_types:
         top = ", ".join(f"{n} {t}" for t, n in skipped_types.most_common(5))
         print(f"skipped (types not requested): {top}")
+    if key_named:
+        top = ", ".join(f"{n} {t}" for t, n in key_named.most_common(5))
+        print(f"named by KEY type only (unknown magic, check these): {top}")
     absent_here = [b for b in NEEDED_BIFS if b.upper() not in local]
     print(f"\nwanted archives not on this disc ({len(absent_here)}): {', '.join(absent_here)}")
     print("  that is not the same as missing from the card; `tools/card-status.py`"
