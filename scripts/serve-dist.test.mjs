@@ -525,6 +525,49 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.equal(library.counts.frames, data.counts.frames);
     });
 
+    // The index holds a Map, and JSON writes a Map as `{}`. Start the same directory twice so
+    // the second server answers from the cache the first one wrote, not from a fresh scan.
+    test('a restored index cache still resolves a frame stem', async () => {
+      const base = await mkdtemp(path.join(tmpdir(), 'raven-cache-'));
+      const pack = path.join(base, 'baldur-pack');
+      await mkdir(path.join(pack, 'icons'), { recursive: true });
+      for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+        await writeFile(path.join(pack, name), '');
+      }
+      await writeFile(path.join(pack, 'icons', 'manifest.csv'), '');
+      const frames = path.join(base, 'frames');
+      await mkdir(frames, { recursive: true });
+      await writeFile(path.join(frames, 'CACHET1_f0.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      await writeFile(path.join(frames, 'CACHET1_f1.png'), Buffer.alloc(200, 0x89));
+      const cachePath = path.join(base, '.raven-index.json');
+      const env = { RAVEN_PACK_DIR: pack, RAVEN_FRAME_DIRS: frames };
+      const first = await startServer(env);
+      let second;
+      try {
+        assert.equal((await request(first.port, '/api/frames?set=CACHET1')).status, 200);
+        for (let attempt = 0; attempt < 60 && !existsSync(cachePath); attempt += 1) await delay(100);
+        assert.ok(existsSync(cachePath), 'the index was written beside the pack');
+        const saved = JSON.parse(await readFile(cachePath, 'utf8'));
+        assert.ok(Array.isArray(saved.index.frames.byStem), 'byStem is saved as entries');
+        await stopServer(first.child);
+
+        second = await startServer(env);
+        const thumb = await request(second.port, '/api/thumb?set=CACHET1');
+        assert.equal(thumb.status, 302, 'a restored cache answers a thumbnail');
+        assert.match(decodeURIComponent(thumb.headers.location), /CACHET1_f1\.png$/);
+        const detail = await request(second.port, '/api/frames?set=CACHET1&filled=1');
+        assert.equal(detail.status, 200);
+        assert.deepEqual(
+          JSON.parse(detail.body.toString()).frames.map((frame) => frame.index),
+          [1],
+        );
+      } finally {
+        await stopServer(first.child);
+        await stopServer(second?.child);
+        await rm(base, { recursive: true, force: true });
+      }
+    });
+
     test('the three endpoints describe one card, and every url it advertises answers', async () => {
       const library = JSON.parse((await request(worldServer.port, '/api/library')).body.toString());
       const frames = JSON.parse((await request(worldServer.port, '/api/frames')).body.toString());

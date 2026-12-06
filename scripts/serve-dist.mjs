@@ -436,7 +436,14 @@ function readIndexCache(signature) {
     .then((raw) => {
       const parsed = JSON.parse(raw);
       if (parsed?.signature !== signature || !parsed.index) return null;
-      indexCache = parsed.index;
+      const index = parsed.index;
+      const entries = index.frames?.byStem;
+      // The cache is only worth restoring if it can still resolve a stem to its frames. A
+      // cache written before this stored the Map as `{}`, and serving that answers every
+      // /api/thumb and /api/frames?set= with a 500 — a rescan is far cheaper than that.
+      if (!Array.isArray(entries)) return null;
+      index.frames.byStem = new Map(entries);
+      indexCache = index;
       return indexCache;
     })
     .catch(() => null);
@@ -445,7 +452,12 @@ function readIndexCache(signature) {
 async function writeIndexCache(value) {
   if (!indexCachePath) return;
   try {
-    await writeFile(indexCachePath, JSON.stringify({ signature: value.signature, index: value }));
+    // `byStem` is a Map and JSON.stringify writes a Map as `{}`, which is how a restored
+    // index used to answer every stem lookup with "byStem.get is not a function". Its
+    // entries survive as an array and readIndexCache puts them back into a Map.
+    const { frames } = value;
+    const index = { ...value, frames: { ...frames, byStem: [...frames.byStem] } };
+    await writeFile(indexCachePath, JSON.stringify({ signature: value.signature, index }));
   } catch {
     // A read-only card still serves; it just pays the scan on every start.
   }
