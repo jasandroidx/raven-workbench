@@ -167,6 +167,7 @@ async function makeCard() {
   await mkdir(wavs, { recursive: true });
   await writeFile(path.join(wavs, 'cue.wav'), Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(40)]));
   await writeFile(path.join(wavs, 'voice.wav'), Buffer.concat([Buffer.from('WAVC'), Buffer.alloc(40)]));
+  await writeFile(path.join(wavs, 'clip.wavc'), Buffer.concat([Buffer.from('WAVC'), Buffer.alloc(40)]));
   return { base, pack, icons, bams, wavs };
 }
 
@@ -675,12 +676,18 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       const churn = await startServer({
         RAVEN_PACK_DIR: world.pack,
         RAVEN_FRAME_DIRS: churnDir,
+        // A 20,000-entry scan takes longer than 50ms, so every request takes the unknown
+        // path every run. Without this the scan sometimes finished inside a gap between
+        // writes, answered 200, and the test lost a race it was written to lose.
+        RAVEN_INDEX_DEADLINE_MS: '50',
       });
       let churning = true;
       const writer = (async () => {
         for (let index = 0; churning; index += 1) {
           await writeFile(path.join(churnDir, `T${index}_f0.png`), frame);
-          await delay(1);
+          // No pause: the scan must always overlap a write, or the test is a race it loses
+          // about one run in three now that an index build is fast enough to fit in a gap.
+          await delay(0);
         }
       })();
       try {
@@ -707,7 +714,14 @@ if (!existsSync(path.join(dist, 'index.html'))) {
 
         churning = false;
         await writer;
-        const settled = await request(churn.port, '/api/library');
+        // The scan that was cut off by the deadline is still running; it publishes when it
+        // finishes, so wait for the card to settle rather than demanding an instant answer.
+        let settled = null;
+        for (let attempt = 0; attempt < 150; attempt += 1) {
+          settled = await request(churn.port, '/api/library');
+          if (settled.status === 200) break;
+          await delay(100);
+        }
         assert.equal(settled.status, 200);
         assert.equal(JSON.parse(settled.body.toString()).pack.label, 'baldur-pack');
       } finally {
@@ -860,13 +874,13 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       assert.equal(v2.version, 'V2');
       assert.deepEqual(
         data.wavs.map((wav) => `${wav.name}:${wav.format}`).sort(),
-        ['cue.wav:riff', 'voice.wav:acm'],
+        ['clip.wavc:acm', 'cue.wav:riff', 'voice.wav:acm'],
       );
-      assert.deepEqual(data.counts, { bams: 3, wavs: 2, spls: 0, frames: 3, icons: 1 });
+      assert.deepEqual(data.counts, { bams: 3, wavs: 3, spls: 0, frames: 3, icons: 1 });
       assert.equal(data.available, true);
 
       const health = JSON.parse((await request(cardServer.port, '/health')).body.toString());
-      assert.deepEqual(health.library, { available: true, bams: 3, wavs: 2, frames: 3 });
+      assert.deepEqual(health.library, { available: true, bams: 3, wavs: 3, frames: 3 });
     });
 
     test('an empty folder has no pack and an empty library', async () => {

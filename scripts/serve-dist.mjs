@@ -506,7 +506,9 @@ async function scanLists() {
   }
   for (const dir of wavDirs) {
     wavs.push(
-      ...(await listDir(dir, new Set(['.wav', '.ogg', '.mp3', '.flac']), async (file, info) => {
+      // .wavc is the compressed clip the card actually ships (9,313 of them across three
+      // discs); the browser decodes ACM, and VoiceShelf already branches on the extension.
+      ...(await listDir(dir, new Set(['.wav', '.wavc', '.ogg', '.mp3', '.flac']), async (file, info) => {
         const format = await wavFormat(file);
         return format ? { format, bytes: info.size } : null;
       })),
