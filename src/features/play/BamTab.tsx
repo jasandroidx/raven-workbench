@@ -19,7 +19,10 @@ import { cn } from '@/lib/utils';
 type Props = { bams: CardBam[] };
 
 export function BamTab({ bams }: Props) {
-  const [name, setName] = useState<string | null>(bams[0]?.name ?? null);
+  // Nothing is selected until the visitor picks one. The first name in the list is arbitrary
+  // — on the real card it is "0202A.bam", a 9-frame cutscene strip, which then plays on loop
+  // as if it were the point of the screen.
+  const [name, setName] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [bam, setBam] = useState<Bam | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -34,18 +37,19 @@ export function BamTab({ bams }: Props) {
   const [loop, setLoop] = useState(true);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
 
-  const entry = useMemo(() => bams.find((item) => item.name === name) ?? bams[0] ?? null, [bams, name]);
+  const entry = useMemo(
+    () => (name ? bams.find((item) => item.name === name) ?? null : null),
+    [bams, name],
+  );
+  // The card holds 10,918 strips; mounting a button for each one blocks the main thread for
+  // seconds. Render a window and let the filter reach the rest.
+  const VISIBLE_LIMIT = 300;
   const sequences = useMemo(() => (bam ? bamSequences(bam.cycles) : []), [bam]);
   const sequence = sequences[sequenceIndex] ?? sequences[0] ?? null;
   const available = useMemo(
     () => (sequence ? [...sequence.facings].map((facing) => facing.direction).sort((a, b) => a - b) : []),
     [sequence],
   );
-
-  useEffect(() => {
-    if (!bams[0] && !name) return;
-    if (!name && bams[0]) setName(bams[0].name);
-  }, [bams, name]);
 
   useEffect(() => {
     if (!entry) {
@@ -170,7 +174,7 @@ export function BamTab({ bams }: Props) {
               {bams.length === 0 ? 'The card lists no BAM.' : 'No BAM matches this filter.'}
             </p>
           ) : (
-            matches.map((item) => (
+            matches.slice(0, VISIBLE_LIMIT).map((item) => (
               <button
                 key={item.path}
                 type="button"
@@ -192,7 +196,9 @@ export function BamTab({ bams }: Props) {
           )}
         </div>
         <p className="shrink-0 border-t border-line px-3 py-2 font-mono text-[9px] text-muted">
-          {matches.length} of {bams.length} BAMs
+          {matches.length > VISIBLE_LIMIT
+            ? `Showing ${VISIBLE_LIMIT} of ${matches.length} matches — type to narrow`
+            : `${matches.length} of ${bams.length} BAMs`}
           <span className="mt-0.5 block text-muted/70">
             Frames, cycles and versions are read from each file’s header.
           </span>
@@ -201,7 +207,14 @@ export function BamTab({ bams }: Props) {
 
       <section className="flex min-h-0 flex-col p-3">
         {!entry ? (
-          <Empty title="No BAM on the card" body="The server lists no readable BAM under the card's animation folders." />
+          <Empty
+            title={bams.length === 0 ? 'No BAM on the card' : 'Pick a BAM'}
+            body={
+              bams.length === 0
+                ? "The server lists no readable BAM under the card's animation folders."
+                : `The card lists ${bams.length.toLocaleString()} strips. Choose one on the left; nothing plays until you do.`
+            }
+          />
         ) : loading ? (
           <Empty title={`Reading ${entry.name}`} body="Decoding its palette, frame entries and cycles in this page." busy />
         ) : problem ? (

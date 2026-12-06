@@ -46,15 +46,15 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
   const [factsLoading, setFactsLoading] = useState(false);
   const [factsProblem, setFactsProblem] = useState<string | null>(null);
 
-  const castBams = useMemo(() => {
-    const casts = bams.filter((entry) => /ca\.bam$/i.test(entry.name));
-    return casts.length > 0 ? casts : bams;
-  }, [bams]);
+  // Only the card's `CA` strips are cast animations. Falling back to every BAM put the whole
+  // 10,918-strip library in the dropdown and auto-played the first one ("0202A.bam", a
+  // cutscene) as though it were this spell's cast art.
+  const castBams = useMemo(() => bams.filter((entry) => /ca\.bam$/i.test(entry.name)), [bams]);
   const [castBamName, setCastBamName] = useState<string | null>(
-    preferredCastBam(bams)?.name ?? bams[0]?.name ?? null,
+    preferredCastBam(bams)?.name ?? null,
   );
   const [castSoundName, setCastSoundName] = useState<string | null>(
-    preferredCastSound(wavs)?.name ?? wavs[0]?.name ?? null,
+    preferredCastSound(wavs)?.name ?? null,
   );
 
   const [bam, setBam] = useState<Bam | null>(null);
@@ -481,6 +481,9 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
                   }}
                   className="mt-0.5 h-7 w-full rounded-sm border border-line bg-ink px-1 text-[10px] text-bone focus:border-brass focus:outline-none"
                 >
+                  {castBams.length === 0 && (
+                    <option value="">No cast animation on the card</option>
+                  )}
                   {castBams.map((item) => (
                     <option key={item.path} value={item.name}>
                       {item.name}
