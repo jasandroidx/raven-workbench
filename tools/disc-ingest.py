@@ -86,6 +86,10 @@ MAGIC_EXT = [
     # table did not map -- so 145 of them were skipped as "t0x3fd" without a word.
     (b"PRO ", "pro"), (b"VVC ", "vvc"), (b"EFF ", "eff"), (b"STO ", "sto"),
     (b"ARE ", "are"), (b"WED ", "wed"), (b"CHU ", "chu"), (b"WFX ", "wfx"),
+    # CD2's movies are tagged 0x03E8 in the KEY, the same code its animations use, and
+    # their payload starts "Interplay MVE". Without this they were written as .bam and
+    # 10 of them (INTRO15F alone 52 MB) reached game/override as fake animations.
+    (b"Inte", "mve"),
 ]
 
 
