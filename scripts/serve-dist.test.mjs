@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { deflateSync, gunzipSync } from 'node:zlib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -116,6 +116,16 @@ async function makePack() {
   return pack;
 }
 
+/** A BAMC file: signature, version, uncompressed size, then a zlib-compressed BAM header. */
+function bamcFile(frames, cycles) {
+  const inner = bamHeader(frames, cycles, 'V1  ');
+  const head = Buffer.alloc(12);
+  head.write('BAMC', 0, 'latin1');
+  head.write('V1  ', 4, 'latin1');
+  head.writeUInt32LE(inner.length, 8);
+  return Buffer.concat([head, deflateSync(inner)]);
+}
+
 /** A tiny BAM V1 header: signature, version, frame count, cycle count, then padding. */
 function bamHeader(frames, cycles, version = 'V1  ') {
   const head = Buffer.alloc(24);
@@ -148,6 +158,8 @@ async function makeCard() {
   await mkdir(bams, { recursive: true });
   await writeFile(path.join(bams, 'real.BAM'), bamHeader(3, 1));
   await writeFile(path.join(bams, 'v2.bam'), bamHeader(9, 2, 'V2  '));
+  // The whole card is BAMC; a listing that only reads plain BAM headers hides it.
+  await writeFile(path.join(bams, 'packed.bam'), bamcFile(4, 2));
   const impostor = Buffer.from('WED V1.3 not a bam at all');
   await writeFile(path.join(bams, 'tiles.bam'), impostor);
 
@@ -833,7 +845,11 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         assert.match(data.pack.files[role], /^\/api\/file\?path=/, role);
       }
       // The WED-with-a-.bam-name impostor is not a BAM and must not be listed.
-      assert.deepEqual(data.bams.map((bam) => bam.name).sort(), ['real.BAM', 'v2.bam']);
+      assert.deepEqual(data.bams.map((bam) => bam.name).sort(), ['packed.bam', 'real.BAM', 'v2.bam']);
+      const packed = data.bams.find((bam) => bam.name === 'packed.bam');
+      assert.equal(packed.version, 'BAMC');
+      assert.equal(packed.frames, 4);
+      assert.equal(packed.cycles, 2);
       const real = data.bams.find((bam) => bam.name === 'real.BAM');
       assert.equal(real.version, 'V1');
       assert.equal(real.frames, 3);
@@ -846,11 +862,11 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         data.wavs.map((wav) => `${wav.name}:${wav.format}`).sort(),
         ['cue.wav:riff', 'voice.wav:acm'],
       );
-      assert.deepEqual(data.counts, { bams: 2, wavs: 2, spls: 0, frames: 3, icons: 1 });
+      assert.deepEqual(data.counts, { bams: 3, wavs: 2, spls: 0, frames: 3, icons: 1 });
       assert.equal(data.available, true);
 
       const health = JSON.parse((await request(cardServer.port, '/health')).body.toString());
-      assert.deepEqual(health.library, { available: true, bams: 2, wavs: 2, frames: 3 });
+      assert.deepEqual(health.library, { available: true, bams: 3, wavs: 2, frames: 3 });
     });
 
     test('an empty folder has no pack and an empty library', async () => {

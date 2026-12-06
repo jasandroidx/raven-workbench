@@ -17,6 +17,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { constants, inflateSync } from 'node:zlib';
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -284,7 +285,12 @@ async function fileBytes(file, length) {
 /** Read just the header a listing needs: BAM magic/version/counts, or a WAV magic. */
 async function bamFacts(file, size) {
   const head = await fileBytes(file, 20);
-  if (head.subarray(0, 4).toString('latin1') !== 'BAM ') return null;
+  const signature = head.subarray(0, 4).toString('latin1');
+  // BAMC is zlib-compressed BAM: 'BAMC', 'V1  ', the uncompressed size, then the stream.
+  // CD1's 9,441 creature animations and CD2's 827 are all BAMC, and returning null for
+  // them kept the whole card out of the library — the decoder reads them, the index did not.
+  if (signature === 'BAMC') return bamcFacts(file, size, head);
+  if (signature !== 'BAM ') return null;
   const version = head.subarray(4, 8).toString('latin1').trim();
   if (version !== 'V1' && version !== 'V2') return null;
   // v1 packs the frame count into a word and the cycle count into a byte; v2 uses dwords.
@@ -295,6 +301,28 @@ async function bamFacts(file, size) {
     cycles: v2 ? head.readUInt32LE(12) : head.length >= 12 ? head.readUInt16LE(10) : 0,
     bytes: size,
   };
+}
+
+async function bamcFacts(file, size, head) {
+  if (head.length < 12) return null;
+  const declared = head.readUInt32LE(8);
+  // Inflating the whole file for a listing would double the work; a 4 KiB slice with
+  // Z_SYNC_FLUSH yields the first frames, which is all the header needs.
+  try {
+    const chunk = await fileBytes(file, 4096);
+    const raw = inflateSync(chunk.subarray(12), { finishFlush: constants.Z_SYNC_FLUSH });
+    const startsWithSignature = raw.length >= 12 && raw.subarray(0, 4).toString('latin1') === 'BAM ';
+    const startsWithVersion = raw.length >= 8 && raw.subarray(0, 4).toString('latin1') === 'V1  ';
+    if (startsWithSignature) {
+      return { version: 'BAMC', frames: raw.readUInt16LE(8), cycles: raw.readUInt16LE(10), bytes: size, declared };
+    }
+    if (startsWithVersion) {
+      return { version: 'BAMC', frames: raw.readUInt16LE(4), cycles: raw.readUInt16LE(6), bytes: size, declared };
+    }
+  } catch {
+    // A truncated or corrupt stream still belongs in the listing; the decoder will say why.
+  }
+  return { version: 'BAMC', frames: 0, cycles: 0, bytes: size, declared };
 }
 
 async function wavFormat(file) {
@@ -332,7 +360,9 @@ async function listDir(dir, extensions, mapper) {
 /** Rows one listing may carry; the counts still report the total and `truncated` says so. */
 const LIST_LIMIT = (() => {
   const configured = Number(process.env.RAVEN_LIST_LIMIT);
-  return Number.isInteger(configured) && configured > 0 ? configured : 5000;
+  // 5,000 was below what the card holds: 10,329 BAMs (10,245 BAMC in extracted/ plus
+  // override's 84), so half the library sorted past the cut and never reached the app.
+  return Number.isInteger(configured) && configured > 0 ? configured : 20000;
 })();
 
 /**
