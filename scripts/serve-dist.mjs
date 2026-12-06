@@ -457,8 +457,10 @@ async function rootsSignature() {
   for (const target of signaturePaths) {
     try {
       // Bigint, so the signature carries the nanosecond mtime rather than a rounded float.
+      // Inode numbers are left out on purpose: exFAT hands out fresh ones for unchanged
+      // directories, which rebuilt a 35 s index on every start of this card.
       const info = await stat(target, { bigint: true });
-      parts.push(`${target}\t${info.dev}\t${info.ino}\t${info.size}\t${info.mtimeNs}`);
+      parts.push(`${target}\t${info.dev}\t${info.size}\t${info.mtimeNs}`);
     } catch {
       parts.push(`${target}\tabsent`);
     }

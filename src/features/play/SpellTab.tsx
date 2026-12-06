@@ -91,10 +91,9 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
     () => (castBamName ? castBams.find((item) => item.name === castBamName) ?? null : null),
     [castBams, castBamName],
   );
-  const sounds = wavs;
   const soundEntry = useMemo(
-    () => sounds.find((item) => item.name === castSoundName) ?? sounds[0] ?? null,
-    [sounds, castSoundName],
+    () => (castSoundName ? wavs.find((item) => item.name === castSoundName) ?? null : null),
+    [wavs, castSoundName],
   );
   const sequences = useMemo(() => (bam ? bamSequences(bam.cycles) : []), [bam]);
   const sequence = sequences[sequenceIndex] ?? sequences[0] ?? null;
@@ -192,35 +191,6 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
     };
   }, [bam, sequence, direction]);
 
-  // Decode the chosen clip once so the Cast button only has to start a buffer.
-  useEffect(() => {
-    if (!soundEntry) {
-      sound.current = null;
-      setSoundReady(false);
-      return;
-    }
-    let cancelled = false;
-    sound.current = null;
-    setSoundReady(false);
-    setSoundProblem(null);
-    setSoundLoading(true);
-    void (async () => {
-      try {
-        const loaded = await loadCardSound(soundEntry);
-        if (cancelled) return;
-        sound.current = { name: soundEntry.name, audio: loaded.audio };
-        setSoundReady(true);
-      } catch (error) {
-        if (!cancelled) setSoundProblem(error instanceof Error ? error.message : String(error));
-      } finally {
-        if (!cancelled) setSoundLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [soundEntry]);
-
   usePlayback({ count: frames.length, fps, playing, loop, index, onIndex: setIndex, onPlaying: setPlaying });
 
   useEffect(
@@ -239,11 +209,27 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
     setCasting(false);
   };
 
-  function cast() {
+  async function cast() {
     stopSound();
     setIndex(0);
     setPlaying(true);
-    const clip = sound.current;
+    // Nothing is decoded on open; the clip is read here, on the click that needs it.
+    let clip = sound.current;
+    if (!clip && soundEntry) {
+      setSoundLoading(true);
+      setSoundProblem(null);
+      try {
+        const loaded = await loadCardSound(soundEntry);
+        clip = { name: soundEntry.name, audio: loaded.audio };
+        sound.current = clip;
+        setSoundReady(true);
+      } catch (error) {
+        setSoundProblem(error instanceof Error ? error.message : String(error));
+        return;
+      } finally {
+        setSoundLoading(false);
+      }
+    }
     if (!clip) return;
     try {
       const context = audioContext();
@@ -389,7 +375,7 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
               <button
                 type="button"
                 onClick={cast}
-                disabled={!castEntry || !soundReady || frames.length === 0}
+                disabled={!castEntry || frames.length === 0}
                 className="inline-flex items-center gap-1.5 rounded-sm border border-brass bg-raised px-3 py-1.5 text-[11px] text-bone hover:bg-brass/15 disabled:opacity-40"
               >
                 {casting ? <Volume2 size={13} aria-hidden /> : <VolumeX size={13} aria-hidden />}

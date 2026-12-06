@@ -4,7 +4,7 @@ import {
   facingAt,
   findCardSpl,
   groupCreatureSets,
-  preferredCastBam,
+  isCastBam,
   preferredCastSound,
   stepFacing,
 } from '../facings';
@@ -90,10 +90,10 @@ describe('card attachments', () => {
     expect(findCardSpl('missing', spls)).toBeNull();
   });
 
-  it('picks a cast BAM and a cast clip without claiming they are the spell’s own', () => {
-    expect(preferredCastBam(bams)?.name).toBe('WQLH4CA.BAM');
+  it('recognises a cast strip and picks a cast clip without claiming it is the spell’s own', () => {
+    expect(bams.some((entry) => isCastBam(entry.name))).toBe(true);
+    expect(isCastBam('0202A.bam')).toBe(false);
     expect(preferredCastSound(wavs)?.name).toBe('Am0201c1.wav');
-    expect(preferredCastBam([])).toBeNull();
     expect(preferredCastSound([{ name: 'AM1201a1.wav' }])).toBeNull();
   });
 });

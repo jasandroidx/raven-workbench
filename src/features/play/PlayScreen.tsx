@@ -15,7 +15,7 @@ import {
   type CardFrameSet,
   type CardLibrary,
 } from '@/features/forge/card';
-import { getCardData } from '@/lib/cardCache';
+import { clearCardCache, getCardData } from '@/lib/cardCache';
 import { groupCreatureSets } from './facings';
 import { BamTab } from './BamTab';
 import { CreaturesTab } from './CreaturesTab';
@@ -44,6 +44,8 @@ export function PlayScreen({ summary, query }: Props) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [names, setNames] = useState<Map<string, string>>(new Map());
+  // Bumped by "Try again": the index may have finished writing since the failed read.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +74,7 @@ export function PlayScreen({ summary, query }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   // Spell display names come from the pack's CSV rows when one is loaded; the card's own .spl
   // list is the picker either way, so the tab works without a pack import.
@@ -179,6 +181,21 @@ export function PlayScreen({ summary, query }: Props) {
               spells and sounds; nothing leaves this machine.
             </p>
             {error && <p className="mt-2 font-mono text-[10px] text-ember">{error}</p>}
+            <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted">
+              A card index that is still being written answers 503 for up to a minute. Try again
+              once it has finished; nothing on the card was changed.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                clearCardCache();
+                setStatus('loading');
+                setReloadKey((key) => key + 1);
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-sm border border-brass bg-raised px-3 py-1.5 text-[11px] text-bone hover:bg-brass/15"
+            >
+              Try again
+            </button>
           </div>
         </div>
       ) : tab === 'creature' ? (

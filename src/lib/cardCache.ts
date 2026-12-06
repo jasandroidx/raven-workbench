@@ -40,19 +40,25 @@ export async function getCardData(): Promise<CachedCardData> {
         fetchLibCardLibrary(),
       ]);
 
-      cache = {
+      const value = {
         forge: forgeResult,
         lib: libResult,
         fetchedAt: Date.now(),
       };
 
-      return cache;
+      // A null library is "not read yet", not "no card": the index may still be writing and
+      // answering 503. Keeping it would make Try again replay the same empty answer forever.
+      if (forgeResult && libResult) cache = value;
+
+      return value;
     } catch (error) {
       // On failure, don't cache partial/null results — clear cache so next call retries
       cache = null;
       throw error;
     } finally {
-      // Don't clear fetchPromise so subsequent calls wait for the same fetch
+      // A failed fetch must not be memoised: clearing this lets the next call retry instead of
+      // replaying the same rejection for the life of the page.
+      fetchPromise = null;
     }
   })();
 

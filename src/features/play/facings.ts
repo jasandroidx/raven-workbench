@@ -144,11 +144,6 @@ export function isCastBam(name: string): boolean {
   return /ca\.bam$/i.test(name);
 }
 
-/** A cast animation, when the card ships one: the `CA` strip is the cast sequence. */
-export function preferredCastBam<T extends NamedRef>(bams: T[]): T | null {
-  return bams.find((entry) => isCastBam(entry.name)) ?? null;
-}
-
 /**
  * A cast utterance. The card's `*.spl` files name a completion sound (`CAS_M02`), but those
  * WAVs are not in `sounds/`; the `cN` clips that are shipped are animation cast sounds. They
