@@ -188,7 +188,7 @@ function rootsFor(card) {
 }
 
 /** Point every scan, the asset jail and the signature at one card root's directories. */
-function assignRoots(card) {
+async function assignRoots(card) {
   const roots = rootsFor(card);
   packDir = roots.pack;
   // The index is written beside the pack so a restart can answer before the scan finishes.
@@ -223,6 +223,10 @@ function assignRoots(card) {
     ...PACK_ROLES.flatMap((role) => role.files.map((name) => path.join(packDir, name))),
   ];
   signaturePaths = [...indexRoots, ...watchedFiles];
+  // The jail is part of the roots, not a side effect of the next scan: a card that mounts
+  // after startup can restore its index from cache, and a stale jail would answer every
+  // /api/file for the new card with 403. Resolving here keeps the two in one step.
+  await resolveAssetRoots();
 }
 
 const startedAt = new Date();
@@ -397,7 +401,7 @@ let indexBuild = null;
 /** Chosen preview frame per card index snapshot and stem; null means "no filled frame". */
 const thumbCache = new WeakMap();
 
-assignRoots(cardRoot);
+await assignRoots(cardRoot);
 
 /** How often a missing card is looked for again; FAT mtimes move in the same steps. */
 const CARD_PROBE_MS = 1000;
@@ -422,7 +426,7 @@ async function refreshCardRoot() {
   const found = await findCardRoot();
   if (!found || found === cardRoot) return;
   cardRoot = found;
-  assignRoots(cardRoot);
+  await assignRoots(cardRoot);
   console.log(`[serve] card mounted at ${cardRoot}; indexing ${packDir}`);
 }
 
@@ -610,8 +614,8 @@ async function scanFrames() {
 }
 
 async function buildIndex(signature) {
-  // A root that appeared or vanished changes what /api/file may serve, so the jail is rebuilt
-  // from the same directories the index was read from.
+  // A directory that appeared or vanished changes what /api/file may serve without moving the
+  // card root, so a fresh scan also republishes the jail from the same roots it read.
   await resolveAssetRoots();
   // Counted and advertised from one file: `counts.icons`, `pack.files.icons` and the rows the
   // browser imports cannot disagree.
@@ -1154,7 +1158,6 @@ try {
 } catch {
   realDist = dist;
 }
-await resolveAssetRoots();
 
 server.listen(port, host, () => {
   console.log(`[serve] build=${buildHash ?? 'none'} http://${host}:${port}`);

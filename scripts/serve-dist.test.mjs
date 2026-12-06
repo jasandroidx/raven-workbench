@@ -543,6 +543,7 @@ if (!existsSync(path.join(dist, 'index.html'))) {
       const env = { RAVEN_PACK_DIR: pack, RAVEN_FRAME_DIRS: frames };
       const first = await startServer(env);
       let second;
+      let third;
       try {
         assert.equal((await request(first.port, '/api/frames?set=CACHET1')).status, 200);
         for (let attempt = 0; attempt < 60 && !existsSync(cachePath); attempt += 1) await delay(100);
@@ -555,15 +556,99 @@ if (!existsSync(path.join(dist, 'index.html'))) {
         const thumb = await request(second.port, '/api/thumb?set=CACHET1');
         assert.equal(thumb.status, 302, 'a restored cache answers a thumbnail');
         assert.match(decodeURIComponent(thumb.headers.location), /CACHET1_f1\.png$/);
+        // The redirect is only useful if the bytes come back: a stale asset jail answered this
+        // with 403 while the listing and the thumbnail looked healthy.
+        const image = await request(second.port, thumb.headers.location);
+        assert.equal(image.status, 200, 'the restored index serves the frame it points at');
+        assert.match(image.headers['content-type'] ?? '', /^image\/png/);
         const detail = await request(second.port, '/api/frames?set=CACHET1&filled=1');
         assert.equal(detail.status, 200);
         assert.deepEqual(
           JSON.parse(detail.body.toString()).frames.map((frame) => frame.index),
           [1],
         );
+        await stopServer(second.child);
+
+        // A cache written before the format fix stored `byStem` as `{}`; restoring that served
+        // 500s for every stem. The server must reject it and rescan instead.
+        saved.index.frames.byStem = {};
+        await writeFile(cachePath, JSON.stringify(saved));
+        third = await startServer(env);
+        const legacyThumb = await request(third.port, '/api/thumb?set=CACHET1');
+        assert.equal(legacyThumb.status, 302, 'a legacy cache is rescanned, not restored');
+        assert.equal((await request(third.port, legacyThumb.headers.location)).status, 200);
       } finally {
         await stopServer(first.child);
         await stopServer(second?.child);
+        await stopServer(third?.child);
+        await rm(base, { recursive: true, force: true });
+      }
+    });
+
+    // The unit starts before a removable card mounts. A card that arrives later must serve its
+    // own files without a restart, including when its index is restored from the cache.
+    test('a card mounted after startup serves its files from its own roots', async () => {
+      const base = await mkdtemp(path.join(tmpdir(), 'raven-hotcard-'));
+      const cardPath = path.join(base, 'bg2');
+      const fallback = await makePack();
+      const frame = path.join(cardPath, 'icons', 'creatures', 'HOTCARD_f1.png');
+
+      // Prime a card cache beside the card, then hide the card so the server starts without it.
+      const first = await startServer({ RAVEN_CARD_DIR: cardPath, RAVEN_PACK_DIR: fallback });
+      try {
+        const pack = path.join(cardPath, 'baldur-pack');
+        await mkdir(pack, { recursive: true });
+        for (const name of ['creatures.csv', 'items.csv', 'spells.csv', 'manifest-cd2.csv']) {
+          await writeFile(path.join(pack, name), 'a,b\n1,2\n');
+        }
+        await mkdir(path.join(pack, 'icons'), { recursive: true });
+        await writeFile(path.join(pack, 'icons', 'manifest.csv'), 'file,png\n');
+        await mkdir(path.dirname(frame), { recursive: true });
+        await writeFile(
+          path.join(path.dirname(frame), 'HOTCARD_f0.png'),
+          Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+        );
+        await writeFile(frame, Buffer.alloc(200, 0x89));
+        const override = path.join(cardPath, 'game', 'override');
+        await mkdir(override, { recursive: true });
+        await writeFile(path.join(override, 'fromcard.BAM'), bamHeader(2, 1));
+
+        let primed = false;
+        for (let attempt = 0; attempt < 40 && !primed; attempt += 1) {
+          primed = (await request(first.port, '/api/frames?set=HOTCARD')).status === 200;
+          if (!primed) await delay(250);
+        }
+        assert.ok(primed, 'the priming server indexed the card');
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          if (existsSync(path.join(cardPath, '.raven-index.json'))) break;
+          await delay(100);
+        }
+        assert.ok(existsSync(path.join(cardPath, '.raven-index.json')), 'the card cache was written');
+      } finally {
+        await stopServer(first.child);
+      }
+
+      const hidden = path.join(base, 'bg2-hidden');
+      await rename(cardPath, hidden);
+      const second = await startServer({ RAVEN_CARD_DIR: cardPath, RAVEN_PACK_DIR: fallback });
+      try {
+        assert.equal((await request(second.port, '/api/frames?set=HOTCARD')).status, 404);
+        await rename(hidden, cardPath);
+        let mounted = false;
+        for (let attempt = 0; attempt < 40 && !mounted; attempt += 1) {
+          const res = await request(second.port, '/api/library');
+          if (res.status === 200) {
+            const library = JSON.parse(res.body.toString());
+            mounted = library.bams.some((bam) => bam.name === 'fromcard.BAM');
+          }
+          if (!mounted) await delay(250);
+        }
+        assert.ok(mounted, 'the mounted card reaches the listing');
+        const image = await request(second.port, `/api/file?path=${encodeURIComponent(frame)}`);
+        assert.equal(image.status, 200, 'the card is inside the asset jail without a restart');
+        assert.match(image.headers['content-type'] ?? '', /^image\/png/);
+      } finally {
+        await stopServer(second.child);
         await rm(base, { recursive: true, force: true });
       }
     });
