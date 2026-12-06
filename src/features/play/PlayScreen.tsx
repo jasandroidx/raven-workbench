@@ -182,8 +182,9 @@ export function PlayScreen({ summary, query }: Props) {
             </p>
             {error && <p className="mt-2 font-mono text-[10px] text-ember">{error}</p>}
             <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted">
-              A card index that is still being written answers 503 for up to a minute. Try again
-              once it has finished; nothing on the card was changed.
+              A 503 means the card index is still being written (it can take up to a minute) or
+              the server has no build yet. Try again once it has finished; nothing on the card
+              was changed.
             </p>
             <button
               type="button"

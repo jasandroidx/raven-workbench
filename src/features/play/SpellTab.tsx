@@ -213,8 +213,9 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
     stopSound();
     setIndex(0);
     setPlaying(true);
-    // Nothing is decoded on open; the clip is read here, on the click that needs it.
-    let clip = sound.current;
+    // Nothing is decoded on open; the clip is read here, on the click that needs it, and a
+    // cached clip is only reused when it is the clip the select currently names.
+    let clip = sound.current && sound.current.name === soundEntry?.name ? sound.current : null;
     if (!clip && soundEntry) {
       setSoundLoading(true);
       setSoundProblem(null);
@@ -521,6 +522,8 @@ export function SpellTab({ spls, bams, wavs, names }: Props) {
                   value={soundEntry?.name ?? ''}
                   onChange={(event) => {
                     stopSound();
+                    sound.current = null;
+                    setSoundReady(false);
                     setCastSoundName(event.target.value);
                   }}
                   className="mt-0.5 h-7 w-full rounded-sm border border-line bg-ink px-1 text-[10px] text-bone focus:border-brass focus:outline-none"
